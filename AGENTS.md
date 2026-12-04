@@ -23,7 +23,7 @@ Oasis Realty Vin23 member portal: a mobile-first TanStack Start app on Netlify. 
 
 ## Env vars
 
-`APPS_SCRIPT_URL` and `APPS_SCRIPT_SECRET` enable writes and private login verification. Without them, login falls back to the public CSV and writes are skipped with a console warning. `SESSION_SECRET` signs cookies. `MEMBERS_SHEET_ID` and `LISTINGS_SHEET_ID` are optional overrides.
+`APPS_SCRIPT_URL` and `APPS_SCRIPT_SECRET` are required for member login and Sheet 01 writes; there is no CSV fallback for login. `SESSION_SECRET` optionally signs cookies separately. `RENT_SHEET_ID` and `SALE_SHEET_ID` are optional listing overrides.
 
 ## Conventions
 

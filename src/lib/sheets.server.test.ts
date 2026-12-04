@@ -74,6 +74,16 @@ describe('Apps Script bridge', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  it('does not read public member CSV when Apps Script is not configured', async () => {
+    const request = mockScript()
+    vi.stubEnv('APPS_SCRIPT_URL', undefined)
+    vi.stubEnv('APPS_SCRIPT_SECRET', undefined)
+    await expect(verifyLogin('member', 'sample')).rejects.toThrow(
+      'configuration',
+    )
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it('sends distinct search and call log actions and reports a stale deployment', async () => {
     const request = mockScript(
       { status: 'ok', row: 7 },
@@ -96,7 +106,7 @@ describe('listing boards', () => {
     const fetchSheet = vi.fn()
     vi.stubGlobal('fetch', fetchSheet)
     const listings = await getListings('thue', true)
-    expect(listings.rows[0].cells[listings.maCheckCol]).toBe('MAU-THUE')
+    expect(listings.rows[0].checkCode).toBe('MAU-THUE')
     expect(listings.phoneColumns).toEqual([])
     expect(fetchSheet).not.toHaveBeenCalled()
   })
@@ -114,17 +124,24 @@ describe('listing boards', () => {
     )
 
     const listings = await getListings('cn')
-    expect(listings.rows.map((row) => row.cells[listings.maCanCol])).toEqual([
+    expect(listings.rows.map((row) => row.unitCode)).toEqual([
       'A1',
       'A2',
     ])
-    expect(listings.rows.map((row) => row.cells[listings.maCheckCol])).toEqual([
+    expect(listings.rows.map((row) => row.checkCode)).toEqual([
       'CK1',
       'CK2',
     ])
     expect(listings.rows[1].cells[listings.headers.indexOf('SDT')]).toBe('')
     expect(listings.headers).not.toContain('P')
     expect(listings.rows[0].cells).not.toContain('bí mật')
+    expect(listings.rows[1].columnOrder.map((col) => listings.headers[col])).toEqual([
+      'Mã check',
+      'Mã căn',
+      'Loại căn',
+      'Điện thoại',
+      'Đường',
+    ])
 
     for (const role of ['Sales', 'sales', '']) {
       const headers = visibleColumns(listings, role).map(

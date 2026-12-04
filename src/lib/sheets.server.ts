@@ -8,8 +8,8 @@
  * - Sheet 02 ("Bảng hàng thuê"): tabs Sheet1 + Sheet2.
  * - Sheet 03 ("Bảng hàng CN"): tabs "Bảng hàng VIN 2" + "Bảng hàng VIN 3".
  *
- * Reads use the public CSV export. Writes (login counter, last login, search
- * log, call log) go through a Google Apps Script web app bound to sheet 01 —
+ * Listings use the public CSV export. Member verification and writes
+ * go through a Google Apps Script web app bound to sheet 01 —
  * see docs/google-apps-script.gs.
  */
 
@@ -17,8 +17,6 @@ import { z } from 'zod'
 
 import { BOARD_LABELS, type BoardKey } from './listing-boards'
 
-export const MEMBERS_SHEET_ID =
-  process.env.MEMBERS_SHEET_ID || '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 export const RENT_SHEET_ID =
   process.env.RENT_SHEET_ID || '1dr2TsqJn1EP-q_A7uxbRyd56t7yBUaxaBzu3RM3iW98'
 export const SALE_SHEET_ID =
@@ -171,61 +169,23 @@ export type LoginOutcome =
       status: 'ok'
       name: string
       nickname: string
-      loginCount?: number
+      loginCount: number
       role: string
     }
   | { status: 'not_member' }
   | { status: 'wrong_password' }
-
-/** Row (0-based) in sheet 01 whose column-A label matches, or `fallback`. */
-function labelRow(rows: string[][], label: string, fallback: number) {
-  const i = rows.findIndex((r) => normalize(r[0] ?? '') === label)
-  return i >= 0 ? i : fallback
-}
-
-function memberColumn(rows: string[][], nickname: string) {
-  const nicks = rows[1] ?? []
-  const target = normalize(nickname)
-  for (let c = 1; c < nicks.length; c++) {
-    if (nicks[c] && normalize(nicks[c]) === target) return c
-  }
-  return -1
-}
 
 export async function verifyLogin(
   nickname: string,
   password: string,
 ): Promise<LoginOutcome> {
   const cfg = scriptConfig()
-  if (cfg) {
-    const reply = scriptLogin.safeParse(
-      await callScript(cfg, { action: 'login', nickname, password }),
-    )
-    if (!reply.success) throw new Error('Invalid Apps Script login response')
-    return reply.data
-  }
-
-  // Read-only fallback: verify against the public CSV export.
-  const rows = await fetchCsv(MEMBERS_SHEET_ID)
-  const c = memberColumn(rows, nickname)
-  if (c < 0) return { status: 'not_member' }
-  const storedPassword = rows[2]?.[c]?.trim()
-  if (!storedPassword || storedPassword !== password.trim())
-    return { status: 'wrong_password' }
-  console.warn(
-    '[sheets] APPS_SCRIPT_URL not set — login succeeded but counters were not updated',
+  if (!cfg) throw new Error('Apps Script configuration is required for member login')
+  const reply = scriptLogin.safeParse(
+    await callScript(cfg, { action: 'login', nickname, password }),
   )
-  const count = parseInt(
-    rows[labelRow(rows, 'lượt đăng nhập', 3)]?.[c] ?? '',
-    10,
-  )
-  return {
-    status: 'ok',
-    name: (rows[0]?.[c] ?? '').trim(),
-    nickname: (rows[1]?.[c] ?? '').trim(),
-    loginCount: Number.isFinite(count) ? count : undefined,
-    role: '',
-  }
+  if (!reply.success) throw new Error('Invalid Apps Script login response')
+  return reply.data
 }
 
 export type LogStatus = 'ok' | 'not_configured' | 'error'
@@ -311,6 +271,9 @@ export type Listing = {
   sheet: string
   rowNumber: number
   cells: string[]
+  columnOrder: number[]
+  unitCode: string
+  checkCode: string
 }
 
 export type Listings = {
@@ -318,8 +281,6 @@ export type Listings = {
   rows: Listing[]
   /** Column index for each filter, or -1 when the sheet has no such column. */
   filterColumns: Record<FilterKey, number>
-  maCanCol: number
-  maCheckCol: number
   phoneColumns: number[]
 }
 
@@ -377,6 +338,9 @@ export async function getListings(
           id: '0:2',
           sheet: BOARDS[board].tabs[0].name,
           rowNumber: 2,
+          columnOrder: [0, 1, 2, 3, 4, 5, 6, 7],
+          unitCode: rent ? 'THUE-01' : 'CN-01',
+          checkCode: rent ? 'MAU-THUE' : 'MAU-CN',
           cells: rent
             ? [
                 'MAU-THUE',
@@ -408,8 +372,6 @@ export async function getListings(
         gia: 6,
         tinhTrang: 7,
       },
-      maCanCol: 1,
-      maCheckCol: 0,
       phoneColumns: [],
     }
   }
@@ -419,42 +381,51 @@ export async function getListings(
   const cfg = BOARDS[board]
   const tabs = await Promise.all(cfg.tabs.map((t) => readTab(cfg.sheetId, t)))
 
-  const headers = [...tabs[0].headers]
-  for (const tab of tabs.slice(1)) {
-    for (const header of tab.headers) {
-      if (
-        header &&
-        !headers.some((existing) => normalize(existing) === normalize(header))
-      ) {
-        headers.push(header)
-      }
-    }
-  }
-  const normHeaders = headers.map(normalize)
-  const maCanCol = findCol(normHeaders, MA_CAN)
-  const maCheckCol = findCol(normHeaders, MA_CHECK)
-
+  const headers: string[] = []
+  const columnsByKey = new Map<string, number>()
   const rows: Listing[] = []
   tabs.forEach((t, ti) => {
     const own = t.headers.map(normalize)
-    const map = normHeaders.map((h, index) =>
-      h ? own.indexOf(h) : own[index] === '' ? index : -1,
-    )
+    const unitCol = findCol(own, MA_CAN)
+    const checkCol = findCol(own, MA_CHECK)
+    const occurrences = new Map<string, number>()
+    const columnOrder = own.map((header, index) => {
+      const occurrence = (occurrences.get(header) ?? 0) + 1
+      occurrences.set(header, occurrence)
+      const key = header ? `${header}\0${occurrence}` : `\0${index}`
+      const existing = columnsByKey.get(key)
+      if (existing !== undefined) return existing
+      const column = headers.length
+      headers.push(t.headers[index])
+      columnsByKey.set(key, column)
+      return column
+    })
     t.body.forEach((r, i) => {
-      const cells = map.map((k) => (r[k] ?? '').trim())
-      const hasKey = [maCanCol, maCheckCol].some(
-        (col) => cells[col] && !cells[col].startsWith('#'),
-      )
-      if (!hasKey) return
+      const unitCode = (r[unitCol] ?? '').trim()
+      const checkCode = (r[checkCol] ?? '').trim()
+      if (![unitCode, checkCode].some((code) => code && !code.startsWith('#')))
+        return
+      const cells: string[] = []
+      columnOrder.forEach((column, index) => {
+        cells[column] = (r[index] ?? '').trim()
+      })
       const rowNumber = t.headerIdx + 2 + i
       rows.push({
         id: `${ti}:${rowNumber}`,
         sheet: cfg.tabs[ti].name,
         rowNumber,
         cells,
+        columnOrder,
+        unitCode,
+        checkCode,
       })
     })
   })
+
+  const normHeaders = headers.map(normalize)
+  for (const row of rows) {
+    row.cells = headers.map((_, index) => row.cells[index] ?? '')
+  }
 
   const filterColumns = {} as Record<FilterKey, number>
   for (const f of FILTER_FIELDS)
@@ -464,8 +435,6 @@ export async function getListings(
     headers,
     rows,
     filterColumns,
-    maCanCol,
-    maCheckCol,
     phoneColumns: normHeaders.flatMap((header, index) =>
       PHONE.some((name) => matchesHeader(header, name)) ? [index] : [],
     ),

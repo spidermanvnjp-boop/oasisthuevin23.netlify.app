@@ -57,6 +57,7 @@ export const logout = createServerFn({ method: 'POST' }).handler(async () => {
 export const getSession = createServerFn({ method: 'GET' }).handler(
   async () => {
     const { readSession } = await import('./session.server')
+    const { hasFullAccess } = await import('./sheets.server')
     const s = readSession()
     return s
       ? {
@@ -64,6 +65,7 @@ export const getSession = createServerFn({ method: 'GET' }).handler(
           name: s.name,
           loginCount: s.loginCount ?? null,
           demo: s.demo === true,
+          canSearchUnitCode: hasFullAccess(s.role),
         }
       : null
   },
@@ -110,9 +112,7 @@ export const getSearchBoards = createServerFn({ method: 'GET' }).handler(
 )
 
 export type SearchResult = {
-  headers: string[]
-  rows: { id: string; cells: string[] }[]
-  phoneColumns: number[]
+  rows: { id: string; fields: { label: string; value: string; phone: boolean }[] }[]
   quick: boolean
   /** Whether the search was written to sheet 01. */
   logStatus: 'ok' | 'not_configured' | 'error' | 'demo'
@@ -142,6 +142,7 @@ export const searchListings = createServerFn({ method: 'POST' })
       getListings,
       appendSearchLog,
       codeKey,
+      hasFullAccess,
       visibleColumns,
       vnNow,
     } = await import('./sheets.server')
@@ -152,11 +153,11 @@ export const searchListings = createServerFn({ method: 'POST' })
       value: data[f.key] as string,
     }))
     const code = data.code ? codeKey(data.code) : ''
+    const canSearchUnitCode = hasFullAccess(session.role)
     const rows = code
       ? listings.rows.filter((row) =>
-          [listings.maCanCol, listings.maCheckCol].some(
-            (col) => codeKey(row.cells[col] ?? '') === code,
-          ),
+          codeKey(row.checkCode) === code ||
+          (canSearchUnitCode && codeKey(row.unitCode) === code),
         )
       : listings.rows.filter((row) =>
           active.every(
@@ -179,16 +180,16 @@ export const searchListings = createServerFn({ method: 'POST' })
       ? 'demo'
       : await appendSearchLog(session.nickname, entry)
 
-    const columns = visibleColumns(listings, session.role)
+    const allowed = new Set(visibleColumns(listings, session.role))
     return {
-      headers: columns.map((col) => listings.headers[col]),
       rows: rows.map((row) => ({
         id: row.id,
-        cells: columns.map((col) => row.cells[col]),
+        fields: row.columnOrder.filter((col) => allowed.has(col)).map((col) => ({
+          label: listings.headers[col],
+          value: row.cells[col],
+          phone: listings.phoneColumns.includes(col),
+        })),
       })),
-      phoneColumns: columns.flatMap((col, index) =>
-        listings.phoneColumns.includes(col) ? [index] : [],
-      ),
       quick: Boolean(code),
       logStatus,
     }
@@ -216,13 +217,13 @@ export const logListingCall = createServerFn({ method: 'POST' })
     const calledAt = vnNow()
     const listings = await getListings(data.board)
     const row = listings.rows.find((listing) => listing.id === data.rowId)
-    const unit = row?.cells[listings.maCanCol]
+    const unit = row?.unitCode
     const phone =
       row &&
       listings.phoneColumns
         .flatMap((col) => splitPhones(row.cells[col] ?? ''))
         .find((number) => dialablePhone(number) === data.phone)
-    if (!unit || !phone) throw new Error('Listing phone not found')
+    if (!unit || unit.startsWith('#') || !phone) throw new Error('Listing phone not found')
 
     const entry = [BOARDS[data.board].label, unit, phone, calledAt].join(', ')
     return appendCallLog(session.nickname, entry)

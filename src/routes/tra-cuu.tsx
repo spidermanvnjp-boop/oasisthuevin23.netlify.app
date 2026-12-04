@@ -175,7 +175,7 @@ function SearchPage() {
               htmlFor="quick-code"
               className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
             >
-              Mã check hoặc Mã căn
+              {session.canSearchUnitCode ? 'Mã check hoặc Mã căn' : 'Mã check'}
             </label>
             <div className="flex gap-2">
               <input
@@ -401,24 +401,23 @@ function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
                 i % 2 === 0 ? 'bg-card' : 'bg-accent/60',
               )}
             >
-              {result.headers.map((h, c) => {
-                const v = row.cells[c]
+              {row.fields.map(({ label, value, phone: isPhone }, index) => {
                 return (
-                  <div key={c} className="contents">
-                    <dt className="text-muted-foreground">{h}</dt>
+                  <div key={index} className="contents">
+                    <dt className="text-muted-foreground">{label}</dt>
                     <dd
                       className={cn(
                         'min-w-0 break-words',
-                        c === 1
+                        index === 1
                           ? 'font-semibold text-primary'
                           : 'text-foreground',
                       )}
                     >
-                      {!v ? (
+                      {!value ? (
                         <span className="text-muted-foreground/60">—</span>
-                      ) : result.phoneColumns.includes(c) ? (
+                      ) : isPhone ? (
                         <div className="flex flex-wrap gap-x-3 gap-y-1">
-                          {splitPhones(v).map((number, index) => {
+                          {splitPhones(value).map((number, index) => {
                             const phone = dialablePhone(number)
                             return phone ? (
                               <a
@@ -434,9 +433,9 @@ function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
                             )
                           })}
                         </div>
-                      ) : URL_RE.test(v) ? (
+                      ) : URL_RE.test(value) ? (
                         <a
-                          href={v}
+                          href={value}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="font-medium text-gold-dark underline underline-offset-2"
@@ -444,7 +443,7 @@ function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
                           Xem ảnh
                         </a>
                       ) : (
-                        v
+                        value
                       )}
                     </dd>
                   </div>
