@@ -18,15 +18,17 @@ A mobile-first website for Oasis Realty Vin23 members. Members sign in using Goo
 
 TanStack Start (React 19), Tailwind CSS 4, deployed on Netlify. Sheets are read through Google's CSV export. Writes go through a small Google Apps Script web app (`docs/google-apps-script.gs`).
 
-## Setup: turning on writes to sheet 01
+## Setup: enabling member login with Sheet 01
 
 1. Open sheet 01 → Extensions → Apps Script, paste `docs/google-apps-script.gs`, and set `SECRET`. The script opens Sheet 01 by ID, so change `MEMBERS_SHEET_ID` in the script only if using a different members spreadsheet.
 2. If already deployed, use Deploy → Manage deployments → Edit → New version to keep the same URL and activate `calllog`. Otherwise use Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. Copy the URL.
-3. In Netlify environment variables, set `APPS_SCRIPT_URL` (the URL) and `APPS_SCRIPT_SECRET` (the same secret), then redeploy.
+3. Set `APPS_SCRIPT_URL` to the deployed web app URL ending in `/exec` and `APPS_SCRIPT_SECRET` to the matching secret in Netlify. Make both available to Functions in each deploy context that should allow member login. Publish a new deploy in that context; existing deploys do not pick up the new values.
 
 Keep Sheet 01 private once Apps Script is live: it contains passwords and activity logs. Sheets 02 and 03 use link-readable CSV exports, so the portal's role restrictions do not restrict access through a direct Google Sheets link.
 
-Member login requires Apps Script and never falls back to the member CSV. Update the existing Apps Script deployment to a new version after changing the script, then verify with a test member: check the login counter and timestamp, run a search, and click the second phone link in a multi-number listing as Admin, GDKD or GDCN to check `CalLog`. Sign in separately as Sales and verify that the three restricted fields do not appear.
+Member login requires Apps Script and never falls back to the member CSV. After the Netlify deploy, sign in with a test member's nickname and password from Sheet 01. Confirm that `/tra-cuu` opens and that the member's login counter and timestamp update in rows 4 and 5. Opening the Apps Script URL in a browser only confirms the web app is reachable; it does not verify the shared secret or the login.
+
+To verify activity logging, run a search and click the second phone link in a multi-number listing as Admin, GDKD or GDCN to check `CalLog`. Sign in separately as Sales and verify that the three restricted fields do not appear.
 
 If the search header shows `Chưa nhận được vai trò`, check that the role is in row 6 of `Sheet1`, in the same column as the member's nickname in row 2. The Apps Script reads the role by row number, not by the label in column A. Confirm that the Google Apps Script web app is running the updated version (saving alone does not update it), then sign out and back in to refresh the role stored in the session.
 
