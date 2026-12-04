@@ -11,7 +11,7 @@ A mobile-first website for Oasis Realty Vin23 members. Members sign in using Goo
 - **Session** expires after 30 minutes without activity. The welcome header shows the login count from row 4.
 - **Search (`/tra-cuu`)** shows the combined listing count and lets members switch between Sheet 02 (`Sheet1` + `Sheet2`) and Sheet 03 (`Bảng hàng VIN 2` + `Bảng hàng VIN 3`). Quick search matches `Mã check` for all members, and also `Mã căn` for Admin, GDKD and GDCN, independently of the six filters.
 - **Results** follow the order of source columns A–O in each listing's tab. Admin, GDKD and GDCN can see all results columns; other roles cannot see `Mã căn`, `SDT`/`Điện thoại` or `Chủ nhà`.
-- **Search log**: each search is written to one cell in the member's column of Sheet 01, skipping the `Roles` row.
+- **Search log**: each search is written to one cell in the member's column of Sheet 01, starting at row 7. Row 6 is reserved for roles.
 - **Call log**: each authorized phone-link click records the board, unit code, selected number and Vietnam-local timestamp in one cell under the member's nickname in `CalLog` (nickname on row 2, entries from row 3). This records the click, not whether the call connected.
 
 ## Tech
@@ -28,7 +28,7 @@ Keep Sheet 01 private once Apps Script is live: it contains passwords and activi
 
 Member login requires Apps Script and never falls back to the member CSV. Update the existing Apps Script deployment to a new version after changing the script, then verify with a test member: check the login counter and timestamp, run a search, and click the second phone link in a multi-number listing as Admin, GDKD or GDCN to check `CalLog`. Sign in separately as Sales and verify that the three restricted fields do not appear.
 
-If the search header shows `Chưa nhận được vai trò`, check that the `Roles` label is in column A of `Sheet1` and that the role is in the same column as the member's nickname. Confirm that the Google Apps Script web app is running the updated version (saving alone does not update it), then sign out and back in to refresh the role stored in the session.
+If the search header shows `Chưa nhận được vai trò`, check that the role is in row 6 of `Sheet1`, in the same column as the member's nickname in row 2. The Apps Script reads the role by row number, not by the label in column A. Confirm that the Google Apps Script web app is running the updated version (saving alone does not update it), then sign out and back in to refresh the role stored in the session.
 
 If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
 

@@ -12,11 +12,11 @@ Oasis Realty Vin23 member portal: a mobile-first TanStack Start app on Netlify. 
 | `src/lib/sheets.server.ts` | CSV export reader and parser, listing model plus filter column detection, and the Apps Script bridge (`verifyLogin`, `appendSearchLog`). 30s in-memory cache for listings (a cache only, not persistence). |
 | `src/lib/session.server.ts` | HMAC-signed httpOnly cookie (`oasis_session`, 12h). |
 | `src/components/logo.tsx` | Logo served via the Netlify Image CDN (`public/img/logo-oasis.png`). |
-| `docs/google-apps-script.gs` | Apps Script the owner deploys on sheet 01. It handles `login` (verify, increment row 4, stamp row 5) and `log` (append to the first empty row ≥ 6 in the member's column). |
+| `docs/google-apps-script.gs` | Apps Script the owner deploys on sheet 01. It handles `login` (verify, increment row 4, stamp row 5, read role from row 6) and `log` (append to the first empty row ≥ 7 in the member's column). |
 
 ## Sheet layouts (non-obvious)
 
-- **Sheet 01 is transposed**: column A holds the labels, and each further column is one member. Rows: 1 Họ và tên, 2 Nickname, 3 Pass, 4 Lượt đăng nhập, 5 Đăng nhập gần nhất, 6+ search log.
+- **Sheet 01 is transposed**: column A holds the labels, and each further column is one member. Rows: 1 Họ và tên, 2 Nickname, 3 Pass, 4 Lượt đăng nhập, 5 Đăng nhập gần nhất, 6 Roles, 7+ search log.
 - **Sheet 02**: row 1 holds stray data. The header row is detected as the first row containing "Loại căn". Trailing columns without a header are dropped.
 - Filters map to columns by header prefix (`FILTER_FIELDS`). Sheet 02 currently has **no "Hướng" column**, so that dropdown renders disabled ("Chưa có dữ liệu") and starts working as soon as the column is added.
 - Dropdown values are sorted numerically when every value is numeric ("3,000" counts as 3000).
