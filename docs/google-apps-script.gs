@@ -24,6 +24,7 @@
  */
 
 const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
+const MEMBERS_SHEET_ID = '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 const TIMEZONE = 'Asia/Ho_Chi_Minh'
 
 const ROW_NAME = 1
@@ -40,10 +41,12 @@ function doPost(e) {
   } catch (err) {
     return json({ status: 'error', message: 'bad_request' })
   }
-  if (!body || body.secret !== SECRET) return json({ status: 'forbidden' })
+  if (SECRET === 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN' || !body || body.secret !== SECRET) {
+    return json({ status: 'forbidden' })
+  }
 
   const lock = LockService.getScriptLock()
-  lock.waitLock(15000)
+  if (!lock.tryLock(5000)) return json({ status: 'error', message: 'busy' })
   try {
     const sheet = getSheet()
     const col = findMemberColumn(sheet, body.nickname)
@@ -52,7 +55,7 @@ function doPost(e) {
     if (body.action === 'login') {
       if (col < 0) return json({ status: 'not_member' })
       const pass = sheet.getRange(ROW_PASS, col).getDisplayValue().trim()
-      if (pass !== String(body.password || '').trim()) {
+      if (!pass || pass !== String(body.password || '').trim()) {
         return json({ status: 'wrong_password' })
       }
       const countCell = sheet.getRange(ROW_LOGIN_COUNT, col)
@@ -62,6 +65,7 @@ function doPost(e) {
         .getRange(ROW_LAST_LOGIN, col)
         .setNumberFormat('@')
         .setValue(Utilities.formatDate(new Date(), TIMEZONE, 'dd/MM/yyyy HH:mm:ss'))
+      SpreadsheetApp.flush()
       return json({
         status: 'ok',
         name: String(sheet.getRange(ROW_NAME, col).getValue()).trim(),
@@ -74,6 +78,7 @@ function doPost(e) {
     if (body.action === 'log') {
       if (col < 0) return json({ status: 'not_member' })
       const row = appendEntry(sheet, col, ROW_LOG_START, rolesRow, body.entry)
+      SpreadsheetApp.flush()
       return json({ status: 'ok', row: row })
     }
 
@@ -96,12 +101,13 @@ function doPost(e) {
         calls.getRange(1, callCol, 2, 1).setValues([[name], [nickname]])
       }
       const row = appendEntry(calls, callCol, 3, 0, body.entry)
+      SpreadsheetApp.flush()
       return json({ status: 'ok', row: row })
     }
 
     return json({ status: 'error', message: 'unknown_action' })
-  } catch (err) {
-    return json({ status: 'error', message: String(err) })
+  } catch {
+    return json({ status: 'error', message: 'sheet_operation_failed' })
   } finally {
     lock.releaseLock()
   }
@@ -132,7 +138,7 @@ function findRolesRow(sheet) {
 }
 
 function getSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet()
+  const ss = SpreadsheetApp.openById(MEMBERS_SHEET_ID)
   const members = ss.getSheetByName('Sheet1')
   if (members) return members
   const sheets = ss.getSheets()

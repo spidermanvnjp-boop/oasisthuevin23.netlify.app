@@ -20,13 +20,15 @@ TanStack Start (React 19), Tailwind CSS 4, deployed on Netlify. Sheets are read 
 
 ## Setup: turning on writes to sheet 01
 
-1. Open sheet 01 → Extensions → Apps Script, paste `docs/google-apps-script.gs`, and set `SECRET`.
+1. Open sheet 01 → Extensions → Apps Script, paste `docs/google-apps-script.gs`, and set `SECRET`. The script opens Sheet 01 by ID, so change `MEMBERS_SHEET_ID` in the script only if using a different members spreadsheet.
 2. If already deployed, use Deploy → Manage deployments → Edit → New version to keep the same URL and activate `calllog`. Otherwise use Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. Copy the URL.
 3. In Netlify environment variables, set `APPS_SCRIPT_URL` (the URL) and `APPS_SCRIPT_SECRET` (the same secret), then redeploy.
 
 Keep Sheet 01 private once Apps Script is live: it contains passwords and activity logs. Sheets 02 and 03 use link-readable CSV exports, so the portal's role restrictions do not restrict access through a direct Google Sheets link.
 
-Without Apps Script configuration, Sheet 01 writes are disabled. If `SESSION_SECRET` is configured separately and Sheet 01 is readable, the existing CSV login is read-only and does not grant privileged roles. If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
+When either Apps Script setting is present, login never falls back to the CSV on a configuration or deployment error. Update the existing Apps Script deployment to a new version after changing the script, then verify with a test member: check the login counter and timestamp, run a search, and click a phone link as Admin, GDKD or GDCN to check `CalLog`.
+
+If neither Apps Script setting is present, Sheet 01 writes are disabled. If `SESSION_SECRET` is configured separately and Sheet 01 is readable, the existing CSV login is read-only and does not grant privileged roles. If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
 
 Optional variables: `SESSION_SECRET` (separate signing secret; falls back to `APPS_SCRIPT_SECRET`), `MEMBERS_SHEET_ID`, `RENT_SHEET_ID`, `SALE_SHEET_ID`.
 

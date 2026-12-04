@@ -13,6 +13,8 @@
  * see docs/google-apps-script.gs.
  */
 
+import { z } from 'zod'
+
 import { BOARD_LABELS, type BoardKey } from './listing-boards'
 
 export const MEMBERS_SHEET_ID =
@@ -102,60 +104,62 @@ export function vnNow(): string {
 /* Apps Script bridge (writes)                                          */
 /* ------------------------------------------------------------------ */
 
-type ScriptLoginResult =
-  | {
-      status: 'ok'
-      name: string
-      nickname: string
-      loginCount?: number
-      role?: string
-    }
-  | { status: 'not_member' }
-  | { status: 'wrong_password' }
+const scriptReply = z.object({ status: z.string() }).passthrough()
+const scriptLogin = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('ok'),
+    name: z.string(),
+    nickname: z.string().trim().min(1),
+    loginCount: z.number().int().positive(),
+    role: z.string().trim().default(''),
+  }),
+  z.object({ status: z.literal('not_member') }),
+  z.object({ status: z.literal('wrong_password') }),
+])
 
 function scriptConfig() {
   const url = process.env.APPS_SCRIPT_URL?.trim()
   const secret = process.env.APPS_SCRIPT_SECRET?.trim()
-  if (!url || !secret) return null
-  // The web app URL must be the deployment URL (…/macros/s/<id>/exec), not the
-  // editor URL (…/home/projects/<id>/edit) — the editor URL never accepts writes.
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/.test(url)) {
-    console.error(
-      '[sheets] APPS_SCRIPT_URL is not a web app URL — it must look like https://script.google.com/macros/s/<id>/exec',
+  if (!url && !secret) return null
+  if (
+    !url ||
+    !secret ||
+    !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)
+  ) {
+    throw new Error(
+      'Invalid Apps Script configuration (check the web app URL and shared secret)',
     )
-    return null
   }
   return { url, secret }
 }
 
-export function isWriteEnabled() {
-  return scriptConfig() !== null
-}
-
-async function callScript<T>(payload: Record<string, unknown>): Promise<T> {
-  const cfg = scriptConfig()
-  if (!cfg) throw new Error('Apps Script is not configured')
+async function callScript(
+  cfg: NonNullable<ReturnType<typeof scriptConfig>>,
+  payload: Record<string, unknown>,
+) {
   const res = await fetch(cfg.url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ ...payload, secret: cfg.secret }),
     redirect: 'follow',
     signal: AbortSignal.timeout(20000),
+  }).catch(() => {
+    throw new Error('Apps Script could not be reached')
   })
   if (!res.ok) throw new Error(`Apps Script error (${res.status})`)
-  const text = await res.text()
-  let data: { status?: string; message?: string }
-  try {
-    data = JSON.parse(text)
-  } catch {
-    // Usually means the web app isn't deployed with access "Anyone".
-    throw new Error('Apps Script did not return JSON (check deployment access)')
+  const reply = scriptReply.safeParse(await res.json().catch(() => null))
+  if (!reply.success)
+    throw new Error('Invalid Apps Script response (check deployment access)')
+  if (reply.data.status === 'forbidden')
+    throw new Error(
+      'Apps Script rejected the request (check shared secret or role)',
+    )
+  if (reply.data.status === 'error') {
+    if (reply.data.message === 'unknown_action')
+      throw new Error('Apps Script deployment does not support this action')
+    throw new Error('Apps Script could not complete the request')
   }
-  if (data.status === 'forbidden')
-    throw new Error('Apps Script secret mismatch')
-  if (data.status === 'error')
-    throw new Error(`Apps Script error: ${data.message ?? ''}`)
-  return data as T
+  return reply.data
 }
 
 /* ------------------------------------------------------------------ */
@@ -188,58 +192,25 @@ function memberColumn(rows: string[][], nickname: string) {
   return -1
 }
 
-/** Role ("Roles" row of sheet 01) read from the public CSV. */
-async function csvRole(nickname: string): Promise<string> {
-  try {
-    const rows = await fetchCsv(MEMBERS_SHEET_ID)
-    const c = memberColumn(rows, nickname)
-    if (c < 0) return ''
-    return (rows[labelRow(rows, 'roles', -1)]?.[c] ?? '').trim()
-  } catch {
-    return ''
-  }
-}
-
 export async function verifyLogin(
   nickname: string,
   password: string,
 ): Promise<LoginOutcome> {
-  if (isWriteEnabled()) {
-    // Apps Script verifies, increments "Lượt đăng nhập" and stamps
-    // "Đăng nhập gần nhất" atomically.
-    try {
-      const r = await callScript<ScriptLoginResult>({
-        action: 'login',
-        nickname,
-        password,
-      })
-      if (r.status === 'ok') {
-        return {
-          status: 'ok',
-          name: r.name,
-          nickname: r.nickname,
-          loginCount:
-            typeof r.loginCount === 'number' ? r.loginCount : undefined,
-          // Older script versions don't return the role — read it from the CSV.
-          role: r.role?.trim() ?? (await csvRole(r.nickname)),
-        }
-      }
-      return r
-    } catch (err) {
-      // Don't lock members out if the script is misconfigured — fall back to
-      // the public CSV (works only while sheet 01 is link-readable).
-      console.error(
-        '[sheets] Apps Script login failed, falling back to CSV',
-        err,
-      )
-    }
+  const cfg = scriptConfig()
+  if (cfg) {
+    const reply = scriptLogin.safeParse(
+      await callScript(cfg, { action: 'login', nickname, password }),
+    )
+    if (!reply.success) throw new Error('Invalid Apps Script login response')
+    return reply.data
   }
 
   // Read-only fallback: verify against the public CSV export.
   const rows = await fetchCsv(MEMBERS_SHEET_ID)
   const c = memberColumn(rows, nickname)
   if (c < 0) return { status: 'not_member' }
-  if ((rows[2]?.[c] ?? '').trim() !== password.trim())
+  const storedPassword = rows[2]?.[c]?.trim()
+  if (!storedPassword || storedPassword !== password.trim())
     return { status: 'wrong_password' }
   console.warn(
     '[sheets] APPS_SCRIPT_URL not set — login succeeded but counters were not updated',
@@ -259,57 +230,29 @@ export async function verifyLogin(
 
 export type LogStatus = 'ok' | 'not_configured' | 'error'
 
-export async function appendSearchLog(
+async function appendLog(
+  action: 'log' | 'calllog',
   nickname: string,
   entry: string,
 ): Promise<LogStatus> {
-  if (!isWriteEnabled()) {
-    console.warn('[sheets] APPS_SCRIPT_URL not set — search log skipped')
-    return 'not_configured'
-  }
   try {
-    const r = await callScript<{ status: string }>({
-      action: 'log',
-      nickname,
-      entry,
-    })
+    const cfg = scriptConfig()
+    if (!cfg) return 'not_configured'
+    const r = await callScript(cfg, { action, nickname, entry })
     return r.status === 'ok' ? 'ok' : 'error'
   } catch (err) {
-    console.error('[search-log]', err)
+    console.error(`[sheets:${action}]`, err)
     return 'error'
   }
 }
 
+export function appendSearchLog(nickname: string, entry: string) {
+  return appendLog('log', nickname, entry)
+}
+
 /** Appends one call entry to the member's column in the "CalLog" tab. */
-export async function appendCallLog(
-  nickname: string,
-  name: string,
-  entry: string,
-): Promise<LogStatus> {
-  if (!isWriteEnabled()) {
-    console.warn('[sheets] APPS_SCRIPT_URL not set — call log skipped')
-    return 'not_configured'
-  }
-  try {
-    const r = await callScript<{ status: string; message?: string }>({
-      action: 'calllog',
-      nickname,
-      name,
-      entry,
-    })
-    if (r.status !== 'ok') {
-      console.error(
-        '[call-log] Apps Script answered',
-        r.status,
-        r.message ?? '',
-      )
-      return 'error'
-    }
-    return 'ok'
-  } catch (err) {
-    console.error('[call-log]', err)
-    return 'error'
-  }
+export function appendCallLog(nickname: string, entry: string) {
+  return appendLog('calllog', nickname, entry)
 }
 
 /* ------------------------------------------------------------------ */
