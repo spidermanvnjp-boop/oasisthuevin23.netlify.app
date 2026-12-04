@@ -9,8 +9,8 @@ A mobile-first website for Oasis Realty Vin23 members. Members sign in using Goo
   - wrong password → "Sai mật khẩu"
   - correct → adds 1 to row 4 *Lượt đăng nhập*, writes the time to row 5 *Đăng nhập gần nhất*, and opens the search screen.
 - **Session** expires after 30 minutes without activity. The welcome header shows the login count from row 4.
-- **Search (`/tra-cuu`)** shows the combined listing count and lets members switch between Sheet 02 (`Sheet1` + `Sheet2`) and Sheet 03 (`Bảng hàng VIN 2` + `Bảng hàng VIN 3`). Quick search matches either `Mã check` or `Mã căn` in the selected board, independently of the six filters.
-- **Results** are limited to source columns A–O. Admin, GDKD and GDCN can see all results columns; other roles cannot see `Mã căn`, `SDT`/`Điện thoại` or `Chủ nhà`.
+- **Search (`/tra-cuu`)** shows the combined listing count and lets members switch between Sheet 02 (`Sheet1` + `Sheet2`) and Sheet 03 (`Bảng hàng VIN 2` + `Bảng hàng VIN 3`). Quick search matches `Mã check` for all members, and also `Mã căn` for Admin, GDKD and GDCN, independently of the six filters.
+- **Results** follow the order of source columns A–O in each listing's tab. Admin, GDKD and GDCN can see all results columns; other roles cannot see `Mã căn`, `SDT`/`Điện thoại` or `Chủ nhà`.
 - **Search log**: each search is written to one cell in the member's column of Sheet 01, skipping the `Roles` row.
 - **Call log**: each authorized phone-link click records the board, unit code, selected number and Vietnam-local timestamp in one cell under the member's nickname in `CalLog` (nickname on row 2, entries from row 3). This records the click, not whether the call connected.
 
@@ -26,11 +26,11 @@ TanStack Start (React 19), Tailwind CSS 4, deployed on Netlify. Sheets are read 
 
 Keep Sheet 01 private once Apps Script is live: it contains passwords and activity logs. Sheets 02 and 03 use link-readable CSV exports, so the portal's role restrictions do not restrict access through a direct Google Sheets link.
 
-When either Apps Script setting is present, login never falls back to the CSV on a configuration or deployment error. Update the existing Apps Script deployment to a new version after changing the script, then verify with a test member: check the login counter and timestamp, run a search, and click a phone link as Admin, GDKD or GDCN to check `CalLog`.
+Member login requires Apps Script and never falls back to the member CSV. Update the existing Apps Script deployment to a new version after changing the script, then verify with a test member: check the login counter and timestamp, run a search, and click the second phone link in a multi-number listing as Admin, GDKD or GDCN to check `CalLog`. Sign in separately as Sales and verify that the three restricted fields do not appear.
 
-If neither Apps Script setting is present, Sheet 01 writes are disabled. If `SESSION_SECRET` is configured separately and Sheet 01 is readable, the existing CSV login is read-only and does not grant privileged roles. If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
+If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
 
-Optional variables: `SESSION_SECRET` (separate signing secret; falls back to `APPS_SCRIPT_SECRET`), `MEMBERS_SHEET_ID`, `RENT_SHEET_ID`, `SALE_SHEET_ID`.
+Optional variables: `SESSION_SECRET` (separate signing secret; falls back to `APPS_SCRIPT_SECRET`), `RENT_SHEET_ID`, `SALE_SHEET_ID`. The member spreadsheet is configured in Apps Script.
 
 ## Run locally
 
