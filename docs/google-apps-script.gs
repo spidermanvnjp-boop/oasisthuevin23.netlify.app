@@ -19,7 +19,8 @@
  *
  * Bố cục sheet: cột A là nhãn, mỗi cột tiếp theo là 1 thành viên.
  *   Dòng 1 Họ và tên | 2 Nickname | 3 Pass | 4 Lượt đăng nhập |
- *   5 Đăng nhập gần nhất | 6+ lịch sử tìm kiếm (mỗi lần tìm 1 ô).
+ *   5 Đăng nhập gần nhất | 6 Roles | 7+ lịch sử tìm kiếm (mỗi lần tìm 1 ô).
+ *   CalLog: dòng 1 Họ và tên, dòng 2 Nickname, dòng 3+ lịch sử bấm gọi.
  */
 
 const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
@@ -46,10 +47,11 @@ function doPost(e) {
   try {
     const sheet = getSheet()
     const col = findMemberColumn(sheet, body.nickname)
+    const rolesRow = findRolesRow(sheet)
 
     if (body.action === 'login') {
       if (col < 0) return json({ status: 'not_member' })
-      const pass = String(sheet.getRange(ROW_PASS, col).getValue()).trim()
+      const pass = sheet.getRange(ROW_PASS, col).getDisplayValue().trim()
       if (pass !== String(body.password || '').trim()) {
         return json({ status: 'wrong_password' })
       }
@@ -65,23 +67,36 @@ function doPost(e) {
         name: String(sheet.getRange(ROW_NAME, col).getValue()).trim(),
         nickname: String(sheet.getRange(ROW_NICKNAME, col).getValue()).trim(),
         loginCount: count,
-        searchCount: countSearches(sheet, col),
+        role: rolesRow ? sheet.getRange(rolesRow, col).getDisplayValue().trim() : '',
       })
     }
 
     if (body.action === 'log') {
       if (col < 0) return json({ status: 'not_member' })
-      const lastRow = Math.max(sheet.getLastRow(), ROW_LOG_START)
-      const values = sheet
-        .getRange(ROW_LOG_START, col, lastRow - ROW_LOG_START + 1, 1)
-        .getValues()
-      let row = ROW_LOG_START
-      for (let i = 0; i < values.length; i++) {
-        if (values[i][0] === '' || values[i][0] === null) break
-        row = ROW_LOG_START + i + 1
+      const row = appendEntry(sheet, col, ROW_LOG_START, rolesRow, body.entry)
+      return json({ status: 'ok', row: row })
+    }
+
+    if (body.action === 'calllog') {
+      if (col < 0) return json({ status: 'not_member' })
+      const role = rolesRow ? memberKey(sheet.getRange(rolesRow, col).getDisplayValue()) : ''
+      if (['admin', 'gdkd', 'gdcn'].indexOf(role) < 0) return json({ status: 'forbidden' })
+
+      const ss = sheet.getParent()
+      const calls = ss.getSheetByName('CalLog') || ss.insertSheet('CalLog')
+      if (calls.getLastColumn() === 0) {
+        calls.getRange(1, 1, 2, 1).setValues([['Họ và tên'], ['Nickname']])
       }
-      sheet.getRange(row, col).setNumberFormat('@').setValue(String(body.entry || ''))
-      return json({ status: 'ok', row: row, searchCount: countSearches(sheet, col) })
+      const nickname = sheet.getRange(ROW_NICKNAME, col).getDisplayValue().trim()
+      let callCol = findMemberColumn(calls, nickname)
+      if (callCol < 0) {
+        callCol = Math.max(calls.getLastColumn() + 1, 2)
+        if (callCol > calls.getMaxColumns()) calls.insertColumnAfter(calls.getMaxColumns())
+        const name = sheet.getRange(ROW_NAME, col).getDisplayValue().trim()
+        calls.getRange(1, callCol, 2, 1).setValues([[name], [nickname]])
+      }
+      const row = appendEntry(calls, callCol, 3, 0, body.entry)
+      return json({ status: 'ok', row: row })
     }
 
     return json({ status: 'error', message: 'unknown_action' })
@@ -97,20 +112,29 @@ function doGet() {
   return json({ status: 'ok', app: 'Oasis Realty Vin23' })
 }
 
-// Đếm số ô lịch sử tìm kiếm (không trống) từ dòng 6 trở xuống trong cột thành viên.
-function countSearches(sheet, col) {
-  const lastRow = sheet.getLastRow()
-  if (lastRow < ROW_LOG_START) return 0
-  const values = sheet.getRange(ROW_LOG_START, col, lastRow - ROW_LOG_START + 1, 1).getValues()
-  let n = 0
-  for (let i = 0; i < values.length; i++) {
-    if (values[i][0] !== '' && values[i][0] !== null) n++
-  }
-  return n
+function appendEntry(sheet, col, start, skip, entry) {
+  const lastRow = Math.max(sheet.getLastRow(), start)
+  const values = sheet.getRange(start, col, lastRow - start + 1, 1).getValues()
+  let row = start
+  while (row <= lastRow && (row === skip || values[row - start][0] !== '')) row++
+  if (row > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows())
+  sheet.getRange(row, col).setNumberFormat('@').setValue(String(entry || ''))
+  return row
+}
+
+function memberKey(value) {
+  return String(value || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function findRolesRow(sheet) {
+  const labels = sheet.getRange(1, 1, Math.max(ROW_LAST_LOGIN, sheet.getLastRow()), 1).getDisplayValues()
+  return labels.findIndex((row) => memberKey(row[0]) === 'roles') + 1
 }
 
 function getSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet()
+  const members = ss.getSheetByName('Sheet1')
+  if (members) return members
   const sheets = ss.getSheets()
   for (let i = 0; i < sheets.length; i++) {
     if (sheets[i].getSheetId() === 0) return sheets[i]
@@ -119,13 +143,13 @@ function getSheet() {
 }
 
 function findMemberColumn(sheet, nickname) {
-  const target = String(nickname || '').trim().toLowerCase()
+  const target = memberKey(nickname)
   if (!target) return -1
   const lastCol = sheet.getLastColumn()
   if (lastCol < 2) return -1
-  const nicks = sheet.getRange(ROW_NICKNAME, 1, 1, lastCol).getValues()[0]
+  const nicks = sheet.getRange(ROW_NICKNAME, 1, 1, lastCol).getDisplayValues()[0]
   for (let c = 1; c < nicks.length; c++) {
-    if (String(nicks[c]).trim().toLowerCase() === target) return c + 1
+    if (memberKey(nicks[c]) === target) return c + 1
   }
   return -1
 }

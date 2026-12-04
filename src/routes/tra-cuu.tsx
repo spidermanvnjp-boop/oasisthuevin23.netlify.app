@@ -1,16 +1,31 @@
 import { useRef, useState } from 'react'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { ChevronDown, Loader2, LogOut, RotateCcw, Search, SearchX } from 'lucide-react'
+import {
+  ChevronDown,
+  Loader2,
+  LogOut,
+  RotateCcw,
+  Search,
+  SearchX,
+} from 'lucide-react'
 
 import { Logo } from '@/components/logo'
 import {
-  getFilterOptions,
+  getSearchBoards,
   getSession,
+  logListingCall,
   logout,
   searchListings,
   type FilterOption,
   type SearchResult,
 } from '@/lib/api.functions'
+import {
+  BOARD_KEYS,
+  BOARD_LABELS,
+  dialablePhone,
+  splitPhones,
+  type BoardKey,
+} from '@/lib/listing-boards'
 import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/tra-cuu')({
@@ -20,7 +35,7 @@ export const Route = createFileRoute('/tra-cuu')({
     if (!session) throw redirect({ to: '/' })
     return { session }
   },
-  loader: async () => ({ filters: await getFilterOptions() }),
+  loader: () => getSearchBoards(),
   component: SearchPage,
 })
 
@@ -28,32 +43,40 @@ type Filters = Record<string, string>
 
 function SearchPage() {
   const { session } = Route.useRouteContext()
-  const { filters } = Route.useLoaderData()
+  const boards = Route.useLoaderData()
+  const total =
+    boards.thue && boards.cn ? boards.thue.total + boards.cn.total : null
   const navigate = useNavigate()
 
+  const [board, setBoard] = useState<BoardKey>('thue')
   const [values, setValues] = useState<Filters>({})
-  const [pending, setPending] = useState(false)
+  const [code, setCode] = useState('')
+  const [pending, setPending] = useState<'quick' | 'filters' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SearchResult | null>(null)
-  const [searchCount, setSearchCount] = useState<number | null>(session.searchCount)
   const resultsRef = useRef<HTMLDivElement>(null)
 
-  async function onSearch(e: React.FormEvent) {
+  async function onSearch(e: React.FormEvent, mode: 'quick' | 'filters') {
     e.preventDefault()
-    setPending(true)
+    if (pending || (mode === 'quick' && !code.trim())) return
+    setPending(mode)
     setError(null)
+    setResult(null)
     try {
-      const data = Object.fromEntries(Object.entries(values).filter(([, v]) => v))
+      const data =
+        mode === 'quick' ? { board, code: code.trim() } : { ...values, board }
       const r = await searchListings({ data })
       setResult(r)
-      if (r.searchCount != null) setSearchCount(r.searchCount)
       requestAnimationFrame(() =>
-        resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        resultsRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        }),
       )
     } catch {
       setError('Không tải được dữ liệu. Vui lòng thử lại hoặc đăng nhập lại.')
     } finally {
-      setPending(false)
+      setPending(null)
     }
   }
 
@@ -74,11 +97,11 @@ function SearchPage() {
             <h1 className="truncate font-display text-xl font-bold text-gold-gradient sm:text-2xl">
               {session.name || session.nickname}
             </h1>
-            {searchCount != null && (
+            {session.loginCount != null && (
               <p className="mt-0.5 text-sm text-gold-light/90">
                 Đã đăng nhập:{' '}
                 <span className="font-semibold text-gold-light">
-                  {searchCount.toLocaleString('vi-VN')}
+                  {session.loginCount.toLocaleString('vi-VN')}
                 </span>{' '}
                 lần
               </p>
@@ -97,65 +120,162 @@ function SearchPage() {
       </header>
 
       <main className="mx-auto max-w-content px-4 pb-16 sm:px-6">
-        <form
-          onSubmit={onSearch}
-          className="-mt-3 rounded-2xl border border-border bg-card p-4 shadow-lg shadow-primary/5 sm:p-6"
-        >
-          <h2 className="font-display text-lg font-bold text-primary">Tra cứu bảng hàng</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Ô nào để “Tất cả” sẽ không lọc theo tiêu chí đó.
-          </p>
+        <section className="-mt-3 rounded-2xl border border-border bg-card p-4 shadow-lg shadow-primary/5 sm:p-6">
+          {session.demo && (
+            <p
+              role="status"
+              className="mb-3 rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-sm text-primary"
+            >
+              Dữ liệu mẫu · Không ghi nhật ký. Thử mã{' '}
+              {board === 'thue' ? 'MAU-THUE' : 'MAU-CN'}.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="text-sm font-semibold text-gold-dark">
+              {total == null
+                ? 'Chưa tải được tổng bảng hàng.'
+                : `Tổng bảng hàng: ${total.toLocaleString('vi-VN')} căn.`}
+            </p>
+            <h2 className="font-display text-lg font-bold text-primary">
+              Tra cứu bảng hàng
+            </h2>
+            <fieldset disabled={!!pending} className="flex flex-wrap gap-2">
+              <legend className="sr-only">Chọn bảng hàng</legend>
+              {BOARD_KEYS.map((key) => (
+                <label
+                  key={key}
+                  className={cn(
+                    'inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm text-primary',
+                    board === key
+                      ? 'border-gold bg-accent font-semibold'
+                      : 'border-input',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="board"
+                    value={key}
+                    className="size-4 accent-primary"
+                    checked={board === key}
+                    onChange={() => {
+                      setBoard(key)
+                      setValues({})
+                      setResult(null)
+                      setError(null)
+                    }}
+                  />
+                  {BOARD_LABELS[key]}
+                </label>
+              ))}
+            </fieldset>
+          </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-            {filters.map((f) => (
-              <FilterSelect
-                key={f.key}
-                filter={f}
-                value={values[f.key] ?? ''}
-                onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))}
+          <form onSubmit={(event) => onSearch(event, 'quick')} className="mt-4">
+            <label
+              htmlFor="quick-code"
+              className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            >
+              Mã check hoặc Mã căn
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="quick-code"
+                type="text"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                autoComplete="off"
+                maxLength={200}
+                placeholder="Nhập mã"
+                className="h-11 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-base outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
-            ))}
-          </div>
+              <button
+                type="submit"
+                disabled={!!pending || !code.trim()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-gold/50 bg-accent px-3 text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+              >
+                {pending === 'quick' && (
+                  <Loader2
+                    aria-hidden
+                    className="size-4 animate-spin motion-reduce:animate-none"
+                  />
+                )}
+                Tìm kiếm nhanh
+              </button>
+            </div>
+          </form>
 
-          <div className="mt-5 flex gap-3">
-            <button
-              type="submit"
-              disabled={pending}
-              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground shadow-md transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-70"
-            >
-              {pending ? (
-                <Loader2 className="size-5 animate-spin motion-reduce:animate-none" />
-              ) : (
-                <Search className="size-5 text-gold" />
-              )}
-              Tìm kiếm
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setValues({})
-                setResult(null)
-              }}
-              aria-label="Xoá bộ lọc"
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-input text-primary hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <RotateCcw className="size-5" />
-            </button>
-          </div>
+          <form
+            onSubmit={(event) => onSearch(event, 'filters')}
+            className="mt-4"
+          >
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Ô nào để “Tất cả” sẽ không lọc theo tiêu chí đó.
+            </p>
+            {!boards[board] && (
+              <p role="status" className="mt-2 text-sm text-muted-foreground">
+                Chưa tải được bộ lọc của bảng này. Vui lòng tải lại trang hoặc
+                thử tìm kiếm nhanh.
+              </p>
+            )}
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+              {boards[board]?.filters.map((f) => (
+                <FilterSelect
+                  key={f.key}
+                  filter={f}
+                  value={values[f.key] ?? ''}
+                  onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))}
+                />
+              ))}
+            </div>
+
+            <div className="mt-5 flex gap-3">
+              <button
+                type="submit"
+                disabled={!!pending || !boards[board]}
+                className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-foreground shadow-md transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-70"
+              >
+                {pending === 'filters' ? (
+                  <Loader2 className="size-5 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <Search className="size-5 text-gold" />
+                )}
+                Tìm kiếm
+              </button>
+              <button
+                type="button"
+                disabled={!!pending}
+                onClick={() => {
+                  setValues({})
+                  setResult(null)
+                  setError(null)
+                }}
+                aria-label="Xoá bộ lọc"
+                className="flex h-12 w-12 items-center justify-center rounded-xl border border-input text-primary hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <RotateCcw className="size-5" />
+              </button>
+            </div>
+          </form>
 
           {error && (
-            <p role="alert" className="mt-4 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <p
+              role="alert"
+              className="mt-4 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            >
               {error}
             </p>
           )}
-        </form>
+        </section>
 
         <div ref={resultsRef} className="scroll-mt-4 pt-6">
           {pending && !result && <ResultsSkeleton />}
-          {result && <Results result={result} />}
+          {result && <Results board={board} result={result} />}
           {!result && !pending && (
             <p className="py-10 text-center text-sm text-muted-foreground">
-              Chọn tiêu chí và bấm <strong className="text-primary">Tìm kiếm</strong> để xem bảng hàng.
+              Chọn tiêu chí và bấm{' '}
+              <strong className="text-primary">Tìm kiếm</strong> để xem bảng
+              hàng.
             </p>
           )}
         </div>
@@ -176,7 +296,10 @@ function FilterSelect({
   const id = `f-${filter.key}`
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <label
+        htmlFor={id}
+        className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+      >
         {filter.label}
       </label>
       <div className="relative">
@@ -190,7 +313,9 @@ function FilterSelect({
             value && 'border-gold bg-accent font-medium text-primary',
           )}
         >
-          <option value="">{filter.available ? 'Tất cả' : 'Chưa có dữ liệu'}</option>
+          <option value="">
+            {filter.available ? 'Tất cả' : 'Chưa có dữ liệu'}
+          </option>
           {filter.options.map((o) => (
             <option key={o} value={o}>
               {o}
@@ -206,7 +331,7 @@ function FilterSelect({
 const URL_RE = /^https?:\/\/\S+$/i
 
 function LogNotice({ status }: { status: SearchResult['logStatus'] }) {
-  if (status === 'ok') return null
+  if (status === 'ok' || status === 'demo') return null
   return (
     <p
       role="status"
@@ -219,16 +344,31 @@ function LogNotice({ status }: { status: SearchResult['logStatus'] }) {
   )
 }
 
-function Results({ result }: { result: SearchResult }) {
+function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
+  const [callLogFailed, setCallLogFailed] = useState(false)
+
+  function recordCall(rowId: string, phone: string) {
+    setCallLogFailed(false)
+    void logListingCall({
+      data: { board, rowId, phone },
+      fetch: (input, init) => fetch(input, { ...init, keepalive: true }),
+    })
+      .then((status) => setCallLogFailed(status !== 'ok'))
+      .catch(() => setCallLogFailed(true))
+  }
   if (result.rows.length === 0) {
     return (
       <>
-      <LogNotice status={result.logStatus} />
-      <div className="flex flex-col items-center gap-2 py-12 text-center">
-        <SearchX className="size-10 text-gold" />
-        <p className="font-medium text-primary">Không có căn nào phù hợp</p>
-        <p className="text-sm text-muted-foreground">Thử chọn “Tất cả” ở một vài tiêu chí.</p>
-      </div>
+        <LogNotice status={result.logStatus} />
+        <div className="flex flex-col items-center gap-2 py-12 text-center">
+          <SearchX className="size-10 text-gold" />
+          <p className="font-medium text-primary">Không có căn nào phù hợp</p>
+          <p className="text-sm text-muted-foreground">
+            {result.quick
+              ? 'Kiểm tra lại mã hoặc thử bảng hàng khác.'
+              : 'Thử chọn “Tất cả” ở một vài tiêu chí.'}
+          </p>
+        </div>
       </>
     )
   }
@@ -236,14 +376,22 @@ function Results({ result }: { result: SearchResult }) {
   return (
     <section aria-label="Kết quả tìm kiếm">
       <LogNotice status={result.logStatus} />
+      {callLogFailed && (
+        <p role="status" className="mb-3 text-sm text-destructive">
+          Không ghi được lượt bấm gọi vào CalLog.
+        </p>
+      )}
       <p className="mb-3 text-sm text-muted-foreground">
-        Tìm thấy <strong className="text-primary">{result.rows.length}</strong> căn
+        Tìm thấy <strong className="text-primary">{result.rows.length}</strong>{' '}
+        căn
       </p>
       <ol className="overflow-hidden rounded-2xl border border-border">
         {result.rows.map((row, i) => (
-          <li key={row.rowNumber}>
+          <li key={row.id}>
             {i > 0 && (
-              <div className={cn('py-0', i % 2 === 0 ? 'bg-card' : 'bg-accent/60')}>
+              <div
+                className={cn('py-0', i % 2 === 0 ? 'bg-card' : 'bg-accent/60')}
+              >
                 <hr className="mx-auto w-[30%] border-0 border-t-2 border-gold" />
               </div>
             )}
@@ -258,9 +406,34 @@ function Results({ result }: { result: SearchResult }) {
                 return (
                   <div key={c} className="contents">
                     <dt className="text-muted-foreground">{h}</dt>
-                    <dd className={cn('min-w-0 break-words', c === 1 ? 'font-semibold text-primary' : 'text-foreground')}>
+                    <dd
+                      className={cn(
+                        'min-w-0 break-words',
+                        c === 1
+                          ? 'font-semibold text-primary'
+                          : 'text-foreground',
+                      )}
+                    >
                       {!v ? (
                         <span className="text-muted-foreground/60">—</span>
+                      ) : result.phoneColumns.includes(c) ? (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          {splitPhones(v).map((number, index) => {
+                            const phone = dialablePhone(number)
+                            return phone ? (
+                              <a
+                                key={index}
+                                href={`tel:${phone}`}
+                                onClick={() => recordCall(row.id, phone)}
+                                className="font-medium text-gold-dark underline underline-offset-2"
+                              >
+                                {number}
+                              </a>
+                            ) : (
+                              <span key={index}>{number}</span>
+                            )
+                          })}
+                        </div>
                       ) : URL_RE.test(v) ? (
                         <a
                           href={v}
@@ -289,9 +462,16 @@ function ResultsSkeleton() {
   return (
     <div className="space-y-3" aria-hidden>
       {[0, 1, 2].map((i) => (
-        <div key={i} className="space-y-2 rounded-2xl border border-border bg-card p-4">
+        <div
+          key={i}
+          className="space-y-2 rounded-2xl border border-border bg-card p-4"
+        >
           {[0, 1, 2, 3, 4].map((j) => (
-            <div key={j} className="h-3.5 animate-pulse rounded bg-muted motion-reduce:animate-none" style={{ width: `${55 + ((i + j) % 3) * 15}%` }} />
+            <div
+              key={j}
+              className="h-3.5 animate-pulse rounded bg-muted motion-reduce:animate-none"
+              style={{ width: `${55 + ((i + j) % 3) * 15}%` }}
+            />
           ))}
         </div>
       ))}

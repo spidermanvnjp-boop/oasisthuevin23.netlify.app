@@ -13,11 +13,14 @@
  * see docs/google-apps-script.gs.
  */
 
+import { BOARD_LABELS, type BoardKey } from './listing-boards'
+
 export const MEMBERS_SHEET_ID =
   process.env.MEMBERS_SHEET_ID || '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 export const RENT_SHEET_ID =
   process.env.RENT_SHEET_ID || '1dr2TsqJn1EP-q_A7uxbRyd56t7yBUaxaBzu3RM3iW98'
-export const SALE_SHEET_ID = process.env.SALE_SHEET_ID || '11eO5eUSpMdRzJPqrz-pvr1u7K5YSvLSB'
+export const SALE_SHEET_ID =
+  process.env.SALE_SHEET_ID || '11eO5eUSpMdRzJPqrz-pvr1u7K5YSvLSB'
 
 function csvUrl(sheetId: string, gid = '0') {
   return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`
@@ -100,7 +103,13 @@ export function vnNow(): string {
 /* ------------------------------------------------------------------ */
 
 type ScriptLoginResult =
-  | { status: 'ok'; name: string; nickname: string; loginCount?: number; role?: string }
+  | {
+      status: 'ok'
+      name: string
+      nickname: string
+      loginCount?: number
+      role?: string
+    }
   | { status: 'not_member' }
   | { status: 'wrong_password' }
 
@@ -142,8 +151,10 @@ async function callScript<T>(payload: Record<string, unknown>): Promise<T> {
     // Usually means the web app isn't deployed with access "Anyone".
     throw new Error('Apps Script did not return JSON (check deployment access)')
   }
-  if (data.status === 'forbidden') throw new Error('Apps Script secret mismatch')
-  if (data.status === 'error') throw new Error(`Apps Script error: ${data.message ?? ''}`)
+  if (data.status === 'forbidden')
+    throw new Error('Apps Script secret mismatch')
+  if (data.status === 'error')
+    throw new Error(`Apps Script error: ${data.message ?? ''}`)
   return data as T
 }
 
@@ -152,7 +163,13 @@ async function callScript<T>(payload: Record<string, unknown>): Promise<T> {
 /* ------------------------------------------------------------------ */
 
 export type LoginOutcome =
-  | { status: 'ok'; name: string; nickname: string; loginCount?: number; role: string }
+  | {
+      status: 'ok'
+      name: string
+      nickname: string
+      loginCount?: number
+      role: string
+    }
   | { status: 'not_member' }
   | { status: 'wrong_password' }
 
@@ -177,7 +194,7 @@ async function csvRole(nickname: string): Promise<string> {
     const rows = await fetchCsv(MEMBERS_SHEET_ID)
     const c = memberColumn(rows, nickname)
     if (c < 0) return ''
-    return (rows[labelRow(rows, 'roles', 5)]?.[c] ?? '').trim()
+    return (rows[labelRow(rows, 'roles', -1)]?.[c] ?? '').trim()
   } catch {
     return ''
   }
@@ -201,16 +218,20 @@ export async function verifyLogin(
           status: 'ok',
           name: r.name,
           nickname: r.nickname,
-          loginCount: typeof r.loginCount === 'number' ? r.loginCount : undefined,
+          loginCount:
+            typeof r.loginCount === 'number' ? r.loginCount : undefined,
           // Older script versions don't return the role — read it from the CSV.
-          role: (r.role ?? '').trim() || (await csvRole(r.nickname)),
+          role: r.role?.trim() ?? (await csvRole(r.nickname)),
         }
       }
       return r
     } catch (err) {
       // Don't lock members out if the script is misconfigured — fall back to
       // the public CSV (works only while sheet 01 is link-readable).
-      console.error('[sheets] Apps Script login failed, falling back to CSV', err)
+      console.error(
+        '[sheets] Apps Script login failed, falling back to CSV',
+        err,
+      )
     }
   }
 
@@ -218,27 +239,40 @@ export async function verifyLogin(
   const rows = await fetchCsv(MEMBERS_SHEET_ID)
   const c = memberColumn(rows, nickname)
   if (c < 0) return { status: 'not_member' }
-  if ((rows[2]?.[c] ?? '').trim() !== password.trim()) return { status: 'wrong_password' }
-  console.warn('[sheets] APPS_SCRIPT_URL not set — login succeeded but counters were not updated')
-  const count = parseInt(rows[labelRow(rows, 'lượt đăng nhập', 3)]?.[c] ?? '', 10)
+  if ((rows[2]?.[c] ?? '').trim() !== password.trim())
+    return { status: 'wrong_password' }
+  console.warn(
+    '[sheets] APPS_SCRIPT_URL not set — login succeeded but counters were not updated',
+  )
+  const count = parseInt(
+    rows[labelRow(rows, 'lượt đăng nhập', 3)]?.[c] ?? '',
+    10,
+  )
   return {
     status: 'ok',
     name: (rows[0]?.[c] ?? '').trim(),
     nickname: (rows[1]?.[c] ?? '').trim(),
     loginCount: Number.isFinite(count) ? count : undefined,
-    role: (rows[labelRow(rows, 'roles', 5)]?.[c] ?? '').trim(),
+    role: '',
   }
 }
 
 export type LogStatus = 'ok' | 'not_configured' | 'error'
 
-export async function appendSearchLog(nickname: string, entry: string): Promise<LogStatus> {
+export async function appendSearchLog(
+  nickname: string,
+  entry: string,
+): Promise<LogStatus> {
   if (!isWriteEnabled()) {
     console.warn('[sheets] APPS_SCRIPT_URL not set — search log skipped')
     return 'not_configured'
   }
   try {
-    const r = await callScript<{ status: string }>({ action: 'log', nickname, entry })
+    const r = await callScript<{ status: string }>({
+      action: 'log',
+      nickname,
+      entry,
+    })
     return r.status === 'ok' ? 'ok' : 'error'
   } catch (err) {
     console.error('[search-log]', err)
@@ -264,7 +298,11 @@ export async function appendCallLog(
       entry,
     })
     if (r.status !== 'ok') {
-      console.error('[call-log] Apps Script answered', r.status, r.message ?? '')
+      console.error(
+        '[call-log] Apps Script answered',
+        r.status,
+        r.message ?? '',
+      )
       return 'error'
     }
     return 'ok'
@@ -278,13 +316,13 @@ export async function appendCallLog(
 /* Listings — "Bảng hàng thuê" (sheet 02) and "Bảng hàng CN" (sheet 03) */
 /* ------------------------------------------------------------------ */
 
-export const BOARD_KEYS = ['thue', 'cn'] as const
-export type BoardKey = (typeof BOARD_KEYS)[number]
-
 type Tab = { name: string; gid: string }
-export const BOARDS: Record<BoardKey, { label: string; sheetId: string; tabs: Tab[] }> = {
+export const BOARDS: Record<
+  BoardKey,
+  { label: string; sheetId: string; tabs: Tab[] }
+> = {
   thue: {
-    label: 'Bảng hàng thuê',
+    label: BOARD_LABELS.thue,
     sheetId: RENT_SHEET_ID,
     tabs: [
       { name: 'Sheet1', gid: '0' },
@@ -292,7 +330,7 @@ export const BOARDS: Record<BoardKey, { label: string; sheetId: string; tabs: Ta
     ],
   },
   cn: {
-    label: 'Bảng hàng CN',
+    label: BOARD_LABELS.cn,
     sheetId: SALE_SHEET_ID,
     tabs: [
       { name: 'Bảng hàng VIN 2', gid: '1728548961' },
@@ -310,7 +348,11 @@ export const FILTER_FIELDS = [
   { key: 'huong', label: 'Hướng', match: ['hướng'] },
   { key: 'dienTich', label: 'Diện tích', match: ['diện tích'] },
   { key: 'gia', label: 'Giá', match: ['giá'] },
-  { key: 'tinhTrang', label: 'Tình trạng', match: ['tình trạng nhà', 'tình trạng'] },
+  {
+    key: 'tinhTrang',
+    label: 'Tình trạng',
+    match: ['tình trạng nhà', 'tình trạng'],
+  },
 ] as const
 
 export type FilterKey = (typeof FILTER_FIELDS)[number]['key']
@@ -335,14 +377,20 @@ export type Listings = {
   filterColumns: Record<FilterKey, number>
   maCanCol: number
   maCheckCol: number
-  phoneCol: number
+  phoneColumns: number[]
+}
+
+function matchesHeader(header: string, name: string) {
+  return (
+    header === name ||
+    header.startsWith(name + ' ') ||
+    header.startsWith(name + '(')
+  )
 }
 
 function findCol(normHeaders: string[], names: string[]) {
   for (const m of names) {
-    const idx = normHeaders.findIndex(
-      (h) => h === m || h.startsWith(m + ' ') || h.startsWith(m + '('),
-    )
+    const idx = normHeaders.findIndex((h) => matchesHeader(h, m))
     if (idx >= 0) return idx
   }
   return -1
@@ -350,9 +398,11 @@ function findCol(normHeaders: string[], names: string[]) {
 
 async function readTab(sheetId: string, tab: Tab) {
   const raw = await fetchCsv(sheetId, tab.gid)
-  let headerIdx = raw.findIndex((r) => r.some((c) => normalize(c) === 'loại căn'))
-  if (headerIdx < 0) headerIdx = 0
-  const rawHeaders = (raw[headerIdx] ?? []).slice(0, MAX_COLS)
+  const headerIdx = raw.findIndex((r) =>
+    r.some((c) => matchesHeader(normalize(c), 'loại căn')),
+  )
+  if (headerIdx < 0) throw new Error('Listing header not found')
+  const rawHeaders = raw[headerIdx].slice(0, MAX_COLS)
   let lastCol = rawHeaders.length - 1
   while (lastCol >= 0 && !rawHeaders[lastCol].trim()) lastCol--
   const headers = rawHeaders.slice(0, lastCol + 1).map((h) => h.trim())
@@ -362,16 +412,81 @@ async function readTab(sheetId: string, tab: Tab) {
 const cache = new Map<BoardKey, { at: number; data: Listings }>()
 const CACHE_MS = 30_000
 
-export async function getListings(board: BoardKey): Promise<Listings> {
+export async function getListings(
+  board: BoardKey,
+  demo = false,
+): Promise<Listings> {
+  if (demo) {
+    const rent = board === 'thue'
+    return {
+      headers: [
+        'Mã check',
+        'Mã căn',
+        'Loại căn',
+        'Đường',
+        'Hướng',
+        'Diện tích',
+        'Giá',
+        'Tình trạng',
+      ],
+      rows: [
+        {
+          id: '0:2',
+          sheet: BOARDS[board].tabs[0].name,
+          rowNumber: 2,
+          cells: rent
+            ? [
+                'MAU-THUE',
+                'THUE-01',
+                'Liền kề',
+                'Đường mẫu A',
+                'Đông',
+                '90 m²',
+                '20 triệu/tháng',
+                'Dữ liệu mẫu',
+              ]
+            : [
+                'MAU-CN',
+                'CN-01',
+                'Biệt thự',
+                'Đường mẫu B',
+                'Nam',
+                '150 m²',
+                '12 tỷ',
+                'Dữ liệu mẫu',
+              ],
+        },
+      ],
+      filterColumns: {
+        loaiCan: 2,
+        duong: 3,
+        huong: 4,
+        dienTich: 5,
+        gia: 6,
+        tinhTrang: 7,
+      },
+      maCanCol: 1,
+      maCheckCol: 0,
+      phoneColumns: [],
+    }
+  }
   const hit = cache.get(board)
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.data
 
   const cfg = BOARDS[board]
   const tabs = await Promise.all(cfg.tabs.map((t) => readTab(cfg.sheetId, t)))
 
-  // The first tab defines the columns; other tabs are aligned by header name
-  // (the VIN 2 / VIN 3 tabs order "Mã căn" and "Mã check" differently).
-  const headers = tabs[0].headers
+  const headers = [...tabs[0].headers]
+  for (const tab of tabs.slice(1)) {
+    for (const header of tab.headers) {
+      if (
+        header &&
+        !headers.some((existing) => normalize(existing) === normalize(header))
+      ) {
+        headers.push(header)
+      }
+    }
+  }
   const normHeaders = headers.map(normalize)
   const maCanCol = findCol(normHeaders, MA_CAN)
   const maCheckCol = findCol(normHeaders, MA_CHECK)
@@ -379,24 +494,28 @@ export async function getListings(board: BoardKey): Promise<Listings> {
   const rows: Listing[] = []
   tabs.forEach((t, ti) => {
     const own = t.headers.map(normalize)
-    const map = normHeaders.map((h, j) => {
-      const k = own.indexOf(h)
-      return k >= 0 ? k : j
-    })
+    const map = normHeaders.map((h, index) =>
+      h ? own.indexOf(h) : own[index] === '' ? index : -1,
+    )
     t.body.forEach((r, i) => {
       const cells = map.map((k) => (r[k] ?? '').trim())
-      const hasKey =
-        maCanCol >= 0 || maCheckCol >= 0
-          ? Boolean((maCanCol >= 0 && cells[maCanCol]) || (maCheckCol >= 0 && cells[maCheckCol]))
-          : cells.some((c) => c && c !== '#N/A')
+      const hasKey = [maCanCol, maCheckCol].some(
+        (col) => cells[col] && !cells[col].startsWith('#'),
+      )
       if (!hasKey) return
       const rowNumber = t.headerIdx + 2 + i
-      rows.push({ id: `${ti}:${rowNumber}`, sheet: cfg.tabs[ti].name, rowNumber, cells })
+      rows.push({
+        id: `${ti}:${rowNumber}`,
+        sheet: cfg.tabs[ti].name,
+        rowNumber,
+        cells,
+      })
     })
   })
 
   const filterColumns = {} as Record<FilterKey, number>
-  for (const f of FILTER_FIELDS) filterColumns[f.key] = findCol(normHeaders, [...f.match])
+  for (const f of FILTER_FIELDS)
+    filterColumns[f.key] = findCol(normHeaders, [...f.match])
 
   const data: Listings = {
     headers,
@@ -404,7 +523,9 @@ export async function getListings(board: BoardKey): Promise<Listings> {
     filterColumns,
     maCanCol,
     maCheckCol,
-    phoneCol: findCol(normHeaders, PHONE),
+    phoneColumns: normHeaders.flatMap((header, index) =>
+      PHONE.some((name) => matchesHeader(header, name)) ? [index] : [],
+    ),
   }
   cache.set(board, { at: Date.now(), data })
   return data
@@ -422,23 +543,19 @@ export function hasFullAccess(role: string | undefined) {
 }
 
 /** Column indexes the role may see ("Mã căn", "SĐT", "Chủ nhà" are hidden for Sales). */
-export function visibleColumns(listings: Listings, role: string | undefined): number[] {
+export function visibleColumns(
+  listings: Listings,
+  role: string | undefined,
+): number[] {
   const all = listings.headers.map((_, i) => i)
   if (hasFullAccess(role)) return all
-  const hidden = new Set(
-    [listings.maCanCol, listings.phoneCol, findCol(listings.headers.map(normalize), OWNER)].filter(
-      (i) => i >= 0,
-    ),
+  const hidden = [...MA_CAN, ...PHONE, ...OWNER]
+  return all.filter(
+    (index) =>
+      !hidden.some((name) =>
+        matchesHeader(normalize(listings.headers[index]), name),
+      ),
   )
-  return all.filter((i) => !hidden.has(i))
-}
-
-/** Splits an "Điện thoại" cell holding several numbers separated by ";" or ",". */
-export function splitPhones(v: string): string[] {
-  return v
-    .split(/[;,]/)
-    .map((p) => p.trim())
-    .filter(Boolean)
 }
 
 /** Lowercase, NFC, no whitespace — for matching "Mã căn" / "Mã check". */

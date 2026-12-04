@@ -1,5 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { deleteCookie, getCookie, setCookie } from '@tanstack/react-start/server'
+import {
+  deleteCookie,
+  getCookie,
+  setCookie,
+} from '@tanstack/react-start/server'
 
 const COOKIE = 'oasis_session'
 /** Login times out after 30 minutes without activity. */
@@ -11,23 +15,35 @@ export type Session = {
   role: string
   loginCount?: number
   exp: number
+  demo?: true
 }
 
-function secret() {
-  const s = process.env.SESSION_SECRET || process.env.APPS_SCRIPT_SECRET
-  if (s) return s
-  console.warn('[session] SESSION_SECRET not set — using a development secret')
-  return 'oasis-realty-vin23-dev-secret'
+function signingValue() {
+  return (
+    process.env.SESSION_SECRET?.trim() || process.env.APPS_SCRIPT_SECRET?.trim()
+  )
+}
+
+export function isDemoMode() {
+  return !signingValue()
 }
 
 function sign(payload: string) {
-  return createHmac('sha256', secret()).update(payload).digest('base64url')
+  const value = signingValue()
+  if (!value) throw new Error('Session signing is not configured')
+  return createHmac('sha256', value).update(payload).digest('base64url')
 }
 
 function writeSession(data: Omit<Session, 'exp'>): Session {
-  const session: Session = { ...data, exp: Math.floor(Date.now() / 1000) + SESSION_TIMEOUT_S }
+  const session: Session = {
+    ...data,
+    exp: Math.floor(Date.now() / 1000) + SESSION_TIMEOUT_S,
+  }
   const payload = Buffer.from(JSON.stringify(session)).toString('base64url')
-  setCookie(COOKIE, `${payload}.${sign(payload)}`, {
+  const cookie = session.demo
+    ? `demo.${session.exp}`
+    : `${payload}.${sign(payload)}`
+  setCookie(COOKIE, cookie, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
@@ -37,7 +53,22 @@ function writeSession(data: Omit<Session, 'exp'>): Session {
   return session
 }
 
-export function createSession(nickname: string, name: string, role: string, loginCount?: number) {
+export function startDemoSession() {
+  if (!isDemoMode()) throw new Error('Sample mode is not available')
+  return writeSession({
+    demo: true,
+    nickname: 'demo',
+    name: 'Khách xem thử',
+    role: '',
+  })
+}
+
+export function createSession(
+  nickname: string,
+  name: string,
+  role: string,
+  loginCount?: number,
+) {
   writeSession({ nickname, name, role, loginCount })
 }
 
@@ -50,12 +81,22 @@ export function readSession(): Session | null {
   if (!raw) return null
   const [payload, sig] = raw.split('.')
   if (!payload || !sig) return null
-  const expected = Buffer.from(sign(payload))
-  const given = Buffer.from(sig)
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
+  if (isDemoMode()) {
+    const remaining = Number(sig) - Date.now() / 1000
+    return payload === 'demo' && remaining > 0 && remaining <= SESSION_TIMEOUT_S
+      ? startDemoSession()
+      : null
+  }
   try {
-    const s = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Session
-    if (!s.nickname || s.exp < Date.now() / 1000) return null
+    const expected = Buffer.from(sign(payload))
+    const given = Buffer.from(sig)
+    if (expected.length !== given.length || !timingSafeEqual(expected, given))
+      return null
+    const s = JSON.parse(
+      Buffer.from(payload, 'base64url').toString(),
+    ) as Session
+    if (!s.nickname || !Number.isFinite(s.exp) || s.exp <= Date.now() / 1000)
+      return null
     return writeSession({
       nickname: s.nickname,
       name: s.name,
