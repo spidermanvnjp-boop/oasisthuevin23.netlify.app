@@ -1,6 +1,6 @@
 # Oasis Realty Vin23 — Tra cứu bảng hàng
 
-A mobile-first website for Oasis Realty Vin23 members. Members sign in with the nickname and password from the member Google Sheet (sheet 01), then filter and browse the listings Google Sheet (sheet 02).
+A mobile-first website for Oasis Realty Vin23 members. Members sign in using Google Sheet 01 and search the rental and transfer listings from Google Sheets 02 and 03.
 
 ## Features
 
@@ -8,9 +8,11 @@ A mobile-first website for Oasis Realty Vin23 members. Members sign in with the 
   - unknown nickname → "Bạn chưa là thành viên của Oasis Realty Vin23."
   - wrong password → "Sai mật khẩu"
   - correct → adds 1 to row 4 *Lượt đăng nhập*, writes the time to row 5 *Đăng nhập gần nhất*, and opens the search screen.
-- **Search (`/tra-cuu`)** shows "Oasis Realty Vin23 chào mừng bạn" with the member's *Họ và tên*, plus dropdowns for Loại căn, Đường, Hướng, Diện tích, Giá and Tình trạng. Each dropdown is filled from the values in that column. A filter left on "Tất cả" matches everything.
-- **Results** show every column of each matching row in sheet order (A, B, C…). Rows alternate background colours and are separated by a centred gold line 30% of the screen wide.
-- **Search log**: each search is written to one cell in the member's column of sheet 01, starting at row 6, with the values separated by ",".
+- **Session** expires after 30 minutes without activity. The welcome header shows the login count from row 4.
+- **Search (`/tra-cuu`)** shows the combined listing count and lets members switch between Sheet 02 (`Sheet1` + `Sheet2`) and Sheet 03 (`Bảng hàng VIN 2` + `Bảng hàng VIN 3`). Quick search matches either `Mã check` or `Mã căn` in the selected board, independently of the six filters.
+- **Results** are limited to source columns A–O. Admin, GDKD and GDCN can see all results columns; other roles cannot see `Mã căn`, `SDT`/`Điện thoại` or `Chủ nhà`.
+- **Search log**: each search is written to one cell in the member's column of Sheet 01, skipping the `Roles` row.
+- **Call log**: each authorized phone-link click records the board, unit code, selected number and Vietnam-local timestamp in one cell under the member's nickname in `CalLog` (nickname on row 2, entries from row 3). This records the click, not whether the call connected.
 
 ## Tech
 
@@ -19,12 +21,14 @@ TanStack Start (React 19), Tailwind CSS 4, deployed on Netlify. Sheets are read 
 ## Setup: turning on writes to sheet 01
 
 1. Open sheet 01 → Extensions → Apps Script, paste `docs/google-apps-script.gs`, and set `SECRET`.
-2. Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. Copy the URL.
+2. If already deployed, use Deploy → Manage deployments → Edit → New version to keep the same URL and activate `calllog`. Otherwise use Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. Copy the URL.
 3. In Netlify environment variables, set `APPS_SCRIPT_URL` (the URL) and `APPS_SCRIPT_SECRET` (the same secret), then redeploy.
 
-Until these are set, login is checked against the public CSV of sheet 01, but nothing is written back (no login count, last-login time or search log). Once the Apps Script is live, login is checked inside Google, so **sheet 01 can (and should) be set to private**, because it contains passwords. Sheet 02 must stay readable by "anyone with the link".
+Keep Sheet 01 private once Apps Script is live: it contains passwords and activity logs. Sheets 02 and 03 use link-readable CSV exports, so the portal's role restrictions do not restrict access through a direct Google Sheets link.
 
-Optional variables: `SESSION_SECRET` (signs the login cookie; already set for deploys), `MEMBERS_SHEET_ID`, `LISTINGS_SHEET_ID`.
+Without Apps Script configuration, Sheet 01 writes are disabled. If `SESSION_SECRET` is configured separately and Sheet 01 is readable, the existing CSV login is read-only and does not grant privileged roles. If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
+
+Optional variables: `SESSION_SECRET` (separate signing secret; falls back to `APPS_SCRIPT_SECRET`), `MEMBERS_SHEET_ID`, `RENT_SHEET_ID`, `SALE_SHEET_ID`.
 
 ## Run locally
 
