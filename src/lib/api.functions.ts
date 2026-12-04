@@ -225,5 +225,5 @@ export const logListingCall = createServerFn({ method: 'POST' })
     if (!unit || !phone) throw new Error('Listing phone not found')
 
     const entry = [BOARDS[data.board].label, unit, phone, calledAt].join(', ')
-    return appendCallLog(session.nickname, session.name, entry)
+    return appendCallLog(session.nickname, entry)
   })

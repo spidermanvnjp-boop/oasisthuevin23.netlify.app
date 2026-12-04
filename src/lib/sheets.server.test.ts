@@ -1,9 +1,95 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { dialablePhone, splitPhones } from './listing-boards'
-import { codeKey, getListings, visibleColumns } from './sheets.server'
+import {
+  appendCallLog,
+  appendSearchLog,
+  codeKey,
+  getListings,
+  verifyLogin,
+  visibleColumns,
+} from './sheets.server'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('Apps Script bridge', () => {
+  const endpoint = 'https://script.google.com/macros/s/test-deployment/exec'
+
+  function mockScript(...replies: unknown[]) {
+    vi.stubEnv('APPS_SCRIPT_URL', endpoint)
+    vi.stubEnv('APPS_SCRIPT_SECRET', 'test-placeholder')
+    const request = vi.fn()
+    for (const reply of replies)
+      request.mockResolvedValueOnce(Response.json(reply))
+    vi.stubGlobal('fetch', request)
+    return request
+  }
+
+  it('takes the updated login count and role from Apps Script only', async () => {
+    const request = mockScript({
+      status: 'ok',
+      name: 'Thành viên mẫu',
+      nickname: 'member',
+      loginCount: 7,
+      role: ' GDKD ',
+    })
+
+    await expect(verifyLogin('member', 'sample')).resolves.toMatchObject({
+      status: 'ok',
+      nickname: 'member',
+      loginCount: 7,
+      role: 'GDKD',
+    })
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      endpoint,
+      expect.objectContaining({ method: 'POST' }),
+    )
+  })
+
+  it.each([
+    { status: 'forbidden' },
+    { status: 'error', message: 'sheet_operation_failed' },
+    { status: 'ok', name: 'Thành viên mẫu', nickname: 'member' },
+  ])(
+    'does not fall back to public CSV on an invalid login reply',
+    async (reply) => {
+      const request = mockScript(reply)
+      await expect(verifyLogin('member', 'sample')).rejects.toThrow(
+        'Apps Script',
+      )
+      expect(request).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('rejects partial configuration without reading the member CSV', async () => {
+    const request = mockScript()
+    vi.stubEnv('APPS_SCRIPT_URL', undefined)
+    await expect(verifyLogin('member', 'sample')).rejects.toThrow(
+      'configuration',
+    )
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('sends distinct search and call log actions and reports a stale deployment', async () => {
+    const request = mockScript(
+      { status: 'ok', row: 7 },
+      { status: 'ok', row: 3 },
+      { status: 'error', message: 'unknown_action' },
+    )
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await expect(appendSearchLog('member', 'Tìm kiếm mẫu')).resolves.toBe('ok')
+    await expect(appendCallLog('member', 'Cuộc gọi mẫu')).resolves.toBe('ok')
+    await expect(appendCallLog('member', 'Cuộc gọi mẫu')).resolves.toBe('error')
+    expect(
+      request.mock.calls.map(([, init]) => JSON.parse(init.body).action),
+    ).toEqual(['log', 'calllog', 'calllog'])
+  })
+})
 
 describe('listing boards', () => {
   it('uses only sample listings in sample mode without reading Google Sheets', async () => {
