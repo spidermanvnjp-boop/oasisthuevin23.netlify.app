@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { login, logListingCall, searchListings } from './api.functions'
+import { getSession, login, logListingCall, searchListings } from './api.functions'
 import { createSession, readSession } from './session.server'
 
 vi.mock('@tanstack/react-start', () => ({
@@ -46,7 +46,7 @@ it('uses the Sheet 01 role to protect results and logs only the clicked listing 
               status: 'ok',
               name: 'Thành viên mẫu',
               nickname: 'member',
-              role: 'GDCN',
+              role: ' \u200Badmin ',
               loginCount: 9,
             }
           : { status: 'ok' },
@@ -60,7 +60,7 @@ it('uses the Sheet 01 role to protect results and logs only the clicked listing 
   expect(createSession).toHaveBeenCalledWith(
     'member',
     'Thành viên mẫu',
-    'GDCN',
+    'admin',
     9,
   )
 
@@ -80,15 +80,25 @@ it('uses the Sheet 01 role to protect results and logs only the clicked listing 
   await expect(logListingCall(call)).rejects.toThrow('Unauthorized')
   expect(requests.some(({ action }) => action === 'calllog')).toBe(false)
 
-  vi.mocked(readSession).mockReturnValue({ ...session, role: 'GDCN' })
+  vi.mocked(readSession).mockReturnValue({ ...session, role: ' \u200Badmin ' })
+  await expect(getSession()).resolves.toMatchObject({
+    role: 'admin',
+    canSearchUnitCode: true,
+  })
   const privileged = await searchListings({
     data: { board: 'thue', code: 'UNIT-1' },
   })
-  expect(privileged.rows[0].fields).toContainEqual({
-    label: 'Điện thoại',
-    value: '0900000000; 0910000000, 0920000000',
-    phone: true,
-  })
+  expect(privileged.rows[0].fields).toEqual(
+    expect.arrayContaining([
+      { label: 'Mã căn', value: 'UNIT-1', phone: false },
+      { label: 'Chủ nhà', value: 'Chủ mẫu', phone: false },
+      {
+        label: 'Điện thoại',
+        value: '0900000000; 0910000000, 0920000000',
+        phone: true,
+      },
+    ]),
+  )
   await expect(logListingCall(call)).resolves.toBe('ok')
   expect(requests.at(-1)).toMatchObject({
     action: 'calllog',

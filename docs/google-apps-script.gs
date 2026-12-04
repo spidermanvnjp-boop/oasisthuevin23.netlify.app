@@ -51,6 +51,7 @@ function doPost(e) {
     const sheet = getSheet()
     const col = findMemberColumn(sheet, body.nickname)
     const rolesRow = findRolesRow(sheet)
+    const role = col > 0 && rolesRow ? cleanRole(sheet.getRange(rolesRow, col).getDisplayValue()) : ''
 
     if (body.action === 'login') {
       if (col < 0) return json({ status: 'not_member' })
@@ -71,7 +72,7 @@ function doPost(e) {
         name: String(sheet.getRange(ROW_NAME, col).getValue()).trim(),
         nickname: String(sheet.getRange(ROW_NICKNAME, col).getValue()).trim(),
         loginCount: count,
-        role: rolesRow ? sheet.getRange(rolesRow, col).getDisplayValue().trim() : '',
+        role: role,
       })
     }
 
@@ -84,8 +85,7 @@ function doPost(e) {
 
     if (body.action === 'calllog') {
       if (col < 0) return json({ status: 'not_member' })
-      const role = rolesRow ? memberKey(sheet.getRange(rolesRow, col).getDisplayValue()) : ''
-      if (['admin', 'gdkd', 'gdcn'].indexOf(role) < 0) return json({ status: 'forbidden' })
+      if (['admin', 'gdkd', 'gdcn'].indexOf(memberKey(role)) < 0) return json({ status: 'forbidden' })
 
       const ss = sheet.getParent()
       const calls = ss.getSheetByName('CalLog') || ss.insertSheet('CalLog')
@@ -132,9 +132,15 @@ function memberKey(value) {
   return String(value || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
+function cleanRole(value) {
+  return value.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+}
+
 function findRolesRow(sheet) {
   const labels = sheet.getRange(1, 1, Math.max(ROW_LAST_LOGIN, sheet.getLastRow()), 1).getDisplayValues()
-  return labels.findIndex((row) => memberKey(row[0]) === 'roles') + 1
+  const roleLabels = labels.map(([label]) => memberKey(cleanRole(label)).replace(/\s*[:：]$/, ''))
+  const rolesIndex = roleLabels.indexOf('roles')
+  return (rolesIndex >= 0 ? rolesIndex : roleLabels.indexOf('role')) + 1
 }
 
 function getSheet() {

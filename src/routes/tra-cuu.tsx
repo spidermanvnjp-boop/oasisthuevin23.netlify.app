@@ -94,8 +94,15 @@ function SearchPage() {
             <p className="text-xs uppercase tracking-[0.18em] text-gold-light/80">
               Oasis Realty Vin23 chào mừng bạn
             </p>
-            <h1 className="truncate font-display text-xl font-bold text-gold-gradient sm:text-2xl">
-              {session.name || session.nickname}
+            <h1 className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="min-w-0 truncate font-display text-xl font-bold text-gold-gradient sm:text-2xl">
+                {session.name || session.nickname}
+              </span>
+              {!session.demo && (
+                <span className="max-w-full break-words rounded-full border border-gold-light/40 px-2 py-0.5 text-xs font-semibold text-gold-light">
+                  {session.role || 'Chưa nhận được vai trò'}
+                </span>
+              )}
             </h1>
             {session.loginCount != null && (
               <p className="mt-0.5 text-sm text-gold-light/90">
