@@ -46,14 +46,15 @@ function mockSheet(rows: string[][]) {
   return sheet
 }
 
-it('opens Sheet 01 explicitly and commits login and logs while holding the lock', () => {
+it('reads roles from row 6 by nickname and commits login and logs while holding the lock', () => {
   const members = [
-    ['Họ và tên', 'Thành viên mẫu', 'Nhân viên mẫu'],
-    ['Nickname', 'admin', 'sales'],
+    ['Họ và tên', 'Thành viên mẫu', 'Nhân viên mẫu', 'Thành viên mới'],
+    ['Nickname', 'quanly', 'nhanvien', 'thanhvien'],
     ['Pass', 'sample', 'sample'],
     ['Lượt đăng nhập', '6'],
     ['Đăng nhập gần nhất'],
-    [' Roles\u200B : ', ' \u200Badmin ', 'Sales'],
+    ['', ' \u200Badmin ', 'Sales'],
+    ['Roles', 'Sales', 'admin'],
   ]
   const calls: string[][] = []
   const timestamp = '04/12/2026 10:00:00'
@@ -88,7 +89,7 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
         postData: {
           contents: JSON.stringify({
             action,
-            nickname: 'admin',
+            nickname: 'quanly',
             secret: 'test-placeholder',
             ...fields,
           }),
@@ -103,22 +104,34 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
   })
   expect(members[3][1]).toBe('7')
   expect(members[4][1]).toBe(timestamp)
+  expect(
+    request('login', { nickname: 'nhanvien', password: 'sample' }),
+  ).toMatchObject({ status: 'ok', role: 'Sales' })
   expect(request('log', { entry: 'Tìm kiếm mẫu' })).toEqual({
+    status: 'ok',
+    row: 8,
+  })
+  expect(members[5][1]).toBe(' \u200Badmin ')
+  expect(members[6][1]).toBe('Sales')
+  expect(members[7][1]).toBe('Tìm kiếm mẫu')
+  expect(
+    request('log', { nickname: 'thanhvien', entry: 'Lượt tìm đầu' }),
+  ).toEqual({
     status: 'ok',
     row: 7,
   })
-  expect(members[5][1]).toBe(' \u200Badmin ')
-  expect(members[6][1]).toBe('Tìm kiếm mẫu')
+  expect(members[5][3]).toBeUndefined()
+  expect(members[6][3]).toBe('Lượt tìm đầu')
   const entry = `Bảng hàng thuê, Căn mẫu, 0900000000, ${timestamp}`
   expect(request('calllog', { entry })).toEqual({ status: 'ok', row: 3 })
   expect(spreadsheet.insertSheet).toHaveBeenCalledWith('CalLog')
-  expect(calls[1][1]).toBe('admin')
+  expect(calls[1][1]).toBe('quanly')
   expect(calls[2][1]).toBe(entry)
-  expect(request('calllog', { nickname: 'sales', entry })).toEqual({
+  expect(request('calllog', { nickname: 'nhanvien', entry })).toEqual({
     status: 'forbidden',
   })
-  expect(openById).toHaveBeenCalledTimes(4)
-  expect(flush).toHaveBeenCalledTimes(3)
+  expect(openById).toHaveBeenCalledTimes(6)
+  expect(flush).toHaveBeenCalledTimes(5)
   flush.mock.invocationCallOrder.forEach((order, index) => {
     expect(order).toBeLessThan(releaseLock.mock.invocationCallOrder[index])
   })
