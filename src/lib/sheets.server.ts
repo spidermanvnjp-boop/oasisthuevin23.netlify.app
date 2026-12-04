@@ -109,7 +109,7 @@ const scriptLogin = z.discriminatedUnion('status', [
     name: z.string(),
     nickname: z.string().trim().min(1),
     loginCount: z.number().int().positive(),
-    role: z.string().trim().default(''),
+    role: z.string().default('').transform(cleanRole),
   }),
   z.object({ status: z.literal('not_member') }),
   z.object({ status: z.literal('wrong_password') }),
@@ -449,9 +449,13 @@ export async function getListings(
 
 const FULL_ACCESS_ROLES = ['admin', 'gdkd', 'gdcn']
 
+export function cleanRole(role: string) {
+  return role.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+}
+
 /** Admin, GDKD and GDCN see every column; everyone else (Sales) does not. */
 export function hasFullAccess(role: string | undefined) {
-  return FULL_ACCESS_ROLES.includes(normalize(role ?? ''))
+  return FULL_ACCESS_ROLES.includes(normalize(cleanRole(role ?? '')))
 }
 
 /** Column indexes the role may see ("Mã căn", "SĐT", "Chủ nhà" are hidden for Sales). */

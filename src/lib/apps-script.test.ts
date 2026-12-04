@@ -53,7 +53,7 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
     ['Pass', 'sample', 'sample'],
     ['Lượt đăng nhập', '6'],
     ['Đăng nhập gần nhất'],
-    ['Roles', 'Admin', 'Sales'],
+    [' Roles\u200B : ', ' \u200Badmin ', 'Sales'],
   ]
   const calls: string[][] = []
   const timestamp = '04/12/2026 10:00:00'
@@ -99,7 +99,7 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
   expect(request('login', { password: 'sample' })).toMatchObject({
     status: 'ok',
     loginCount: 7,
-    role: 'Admin',
+    role: 'admin',
   })
   expect(members[3][1]).toBe('7')
   expect(members[4][1]).toBe(timestamp)
@@ -107,7 +107,7 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
     status: 'ok',
     row: 7,
   })
-  expect(members[5][1]).toBe('Admin')
+  expect(members[5][1]).toBe(' \u200Badmin ')
   expect(members[6][1]).toBe('Tìm kiếm mẫu')
   const entry = `Bảng hàng thuê, Căn mẫu, 0900000000, ${timestamp}`
   expect(request('calllog', { entry })).toEqual({ status: 'ok', row: 3 })

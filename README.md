@@ -28,6 +28,8 @@ Keep Sheet 01 private once Apps Script is live: it contains passwords and activi
 
 Member login requires Apps Script and never falls back to the member CSV. Update the existing Apps Script deployment to a new version after changing the script, then verify with a test member: check the login counter and timestamp, run a search, and click the second phone link in a multi-number listing as Admin, GDKD or GDCN to check `CalLog`. Sign in separately as Sales and verify that the three restricted fields do not appear.
 
+If the search header shows `Chưa nhận được vai trò`, check that the `Roles` label is in column A of `Sheet1` and that the role is in the same column as the member's nickname. Confirm that the Google Apps Script web app is running the updated version (saving alone does not update it), then sign out and back in to refresh the role stored in the session.
+
 If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
 
 Optional variables: `SESSION_SECRET` (separate signing secret; falls back to `APPS_SCRIPT_SECRET`), `RENT_SHEET_ID`, `SALE_SHEET_ID`. The member spreadsheet is configured in Apps Script.

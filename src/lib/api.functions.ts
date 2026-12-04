@@ -57,12 +57,13 @@ export const logout = createServerFn({ method: 'POST' }).handler(async () => {
 export const getSession = createServerFn({ method: 'GET' }).handler(
   async () => {
     const { readSession } = await import('./session.server')
-    const { hasFullAccess } = await import('./sheets.server')
+    const { cleanRole, hasFullAccess } = await import('./sheets.server')
     const s = readSession()
     return s
       ? {
           nickname: s.nickname,
           name: s.name,
+          role: cleanRole(s.role),
           loginCount: s.loginCount ?? null,
           demo: s.demo === true,
           canSearchUnitCode: hasFullAccess(s.role),
