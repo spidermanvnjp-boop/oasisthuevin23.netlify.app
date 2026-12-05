@@ -46,15 +46,7 @@ function mockSheet(rows: string[][]) {
   return sheet
 }
 
-it('opens Sheet 01 explicitly and commits login and logs while holding the lock', () => {
-  const members = [
-    ['Họ và tên', 'Thành viên mẫu', 'Nhân viên mẫu'],
-    ['Nickname', 'admin', 'sales'],
-    ['Pass', 'sample', 'sample'],
-    ['Lượt đăng nhập', '6'],
-    ['Đăng nhập gần nhất'],
-    [' Roles\u200B : ', ' \u200Badmin ', 'Sales'],
-  ]
+function mockAppsScript(members: string[][]) {
   const calls: string[][] = []
   const timestamp = '04/12/2026 10:00:00'
   const memberSheet = mockSheet(members)
@@ -96,6 +88,21 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
       }),
     )
 
+  return { request, calls, timestamp, spreadsheet, openById, flush, releaseLock }
+}
+
+it('opens Sheet 01 explicitly and commits login and logs while holding the lock', () => {
+  const members = [
+    ['Họ và tên', 'Thành viên mẫu', 'Nhân viên mẫu'],
+    ['Nickname', 'admin', 'sales'],
+    ['Pass', 'sample', 'sample'],
+    ['Lượt đăng nhập', '6'],
+    ['Đăng nhập gần nhất'],
+    [' Roles\u200B : ', ' \u200Badmin ', 'Sales'],
+  ]
+  const { request, calls, timestamp, spreadsheet, openById, flush, releaseLock } =
+    mockAppsScript(members)
+
   expect(request('login', { password: 'sample' })).toMatchObject({
     status: 'ok',
     loginCount: 7,
@@ -122,4 +129,29 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
   flush.mock.invocationCallOrder.forEach((order, index) => {
     expect(order).toBeLessThan(releaseLock.mock.invocationCallOrder[index])
   })
+})
+
+it.each([
+  { label: 'Roles', value: '' },
+  { label: '', value: '' },
+  { label: '', value: 'admin' },
+])('reserves row 6 without granting an unset or unlabelled role (%j)', ({ label, value }) => {
+  const members = [
+    ['Họ và tên', 'Thành viên mẫu'],
+    ['Nickname', 'admin'],
+    ['Pass', 'sample'],
+    ['Lượt đăng nhập'],
+    ['Đăng nhập gần nhất'],
+    [label, value],
+    ['Roles', 'admin'],
+  ]
+  const { request } = mockAppsScript(members)
+
+  expect(request('login', { password: 'sample' })).toMatchObject({
+    status: 'ok',
+    role: '',
+  })
+  expect(request('calllog', { entry: 'Cuộc gọi mẫu' })).toEqual({ status: 'forbidden' })
+  expect(request('log', { entry: 'Tìm kiếm mẫu' })).toEqual({ status: 'ok', row: 8 })
+  expect(members[5]).toEqual([label, value])
 })

@@ -30,7 +30,7 @@ Member login requires Apps Script and never falls back to the member CSV. After 
 
 To verify activity logging, run a search and click the second phone link in a multi-number listing as Admin, GDKD or GDCN to check `CalLog`. Sign in separately as Sales and verify that the three restricted fields do not appear.
 
-If the search header shows `Chưa nhận được vai trò`, check that the `Roles` label is in column A of `Sheet1` and that the role is in the same column as the member's nickname. Confirm that the Google Apps Script web app is running the updated version (saving alone does not update it), then sign out and back in to refresh the role stored in the session.
+If the search header shows `Chưa nhận được vai trò`, check that `Sheet1!A6` contains `Roles` and that row 6 contains the role in the same column as the member's nickname. Search logs start at row 7. If old search history starts at row 6, insert a blank row above it before filling in `Roles` so the old history is preserved. Confirm that the Google Apps Script web app is running the updated version (saving alone does not update it), then sign out and back in to refresh the role stored in the session.
 
 If no signing secret is available, the sign-in page offers an explicitly labelled sample mode with synthetic listings, no contact information, and no Google Sheets reads or writes.
 

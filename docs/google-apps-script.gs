@@ -20,10 +20,12 @@
  * Bố cục sheet: cột A là nhãn, mỗi cột tiếp theo là 1 thành viên.
  *   Dòng 1 Họ và tên | 2 Nickname | 3 Pass | 4 Lượt đăng nhập |
  *   5 Đăng nhập gần nhất | 6 Roles | 7+ lịch sử tìm kiếm (mỗi lần tìm 1 ô).
+ *   Nếu dòng 6 đang chứa lịch sử cũ, chèn một dòng trống trước dòng đó,
+ *   đặt A6 là Roles và điền vai trò cùng cột với nickname; không ghi đè lịch sử cũ.
  *   CalLog: dòng 1 Họ và tên, dòng 2 Nickname, dòng 3+ lịch sử bấm gọi.
  */
 
-const SECRET = 'Truong_Boku'
+const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
 const MEMBERS_SHEET_ID = '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 const TIMEZONE = 'Asia/Ho_Chi_Minh'
 
@@ -32,7 +34,8 @@ const ROW_NICKNAME = 2
 const ROW_PASS = 3
 const ROW_LOGIN_COUNT = 4
 const ROW_LAST_LOGIN = 5
-const ROW_LOG_START = 6
+const ROW_ROLES = 6
+const ROW_LOG_START = ROW_ROLES + 1
 
 function doPost(e) {
   let body
@@ -50,8 +53,6 @@ function doPost(e) {
   try {
     const sheet = getSheet()
     const col = findMemberColumn(sheet, body.nickname)
-    const rolesRow = findRolesRow(sheet)
-    const role = col > 0 && rolesRow ? cleanRole(sheet.getRange(rolesRow, col).getDisplayValue()) : ''
 
     if (body.action === 'login') {
       if (col < 0) return json({ status: 'not_member' })
@@ -59,6 +60,7 @@ function doPost(e) {
       if (!pass || pass !== String(body.password || '').trim()) {
         return json({ status: 'wrong_password' })
       }
+      const role = readMemberRole(sheet, col)
       const countCell = sheet.getRange(ROW_LOGIN_COUNT, col)
       const count = (Number(countCell.getValue()) || 0) + 1
       countCell.setValue(count)
@@ -78,14 +80,15 @@ function doPost(e) {
 
     if (body.action === 'log') {
       if (col < 0) return json({ status: 'not_member' })
-      const row = appendEntry(sheet, col, ROW_LOG_START, rolesRow, body.entry)
+      const row = appendEntry(sheet, col, ROW_LOG_START, body.entry)
       SpreadsheetApp.flush()
       return json({ status: 'ok', row: row })
     }
 
     if (body.action === 'calllog') {
       if (col < 0) return json({ status: 'not_member' })
-      if (['admin', 'gdkd', 'gdcn'].indexOf(memberKey(role)) < 0) return json({ status: 'forbidden' })
+      const role = memberKey(readMemberRole(sheet, col))
+      if (!['admin', 'gdkd', 'gdcn'].includes(role)) return json({ status: 'forbidden' })
 
       const ss = sheet.getParent()
       const calls = ss.getSheetByName('CalLog') || ss.insertSheet('CalLog')
@@ -100,7 +103,7 @@ function doPost(e) {
         const name = sheet.getRange(ROW_NAME, col).getDisplayValue().trim()
         calls.getRange(1, callCol, 2, 1).setValues([[name], [nickname]])
       }
-      const row = appendEntry(calls, callCol, 3, 0, body.entry)
+      const row = appendEntry(calls, callCol, 3, body.entry)
       SpreadsheetApp.flush()
       return json({ status: 'ok', row: row })
     }
@@ -118,11 +121,11 @@ function doGet() {
   return json({ status: 'ok', app: 'Oasis Realty Vin23' })
 }
 
-function appendEntry(sheet, col, start, skip, entry) {
+function appendEntry(sheet, col, start, entry) {
   const lastRow = Math.max(sheet.getLastRow(), start)
   const values = sheet.getRange(start, col, lastRow - start + 1, 1).getValues()
   let row = start
-  while (row <= lastRow && (row === skip || values[row - start][0] !== '')) row++
+  while (row <= lastRow && values[row - start][0] !== '') row++
   if (row > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows())
   sheet.getRange(row, col).setNumberFormat('@').setValue(String(entry || ''))
   return row
@@ -136,11 +139,11 @@ function cleanRole(value) {
   return value.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
 }
 
-function findRolesRow(sheet) {
-  const labels = sheet.getRange(1, 1, Math.max(ROW_LAST_LOGIN, sheet.getLastRow()), 1).getDisplayValues()
-  const roleLabels = labels.map(([label]) => memberKey(cleanRole(label)).replace(/\s*[:：]$/, ''))
-  const rolesIndex = roleLabels.indexOf('roles')
-  return (rolesIndex >= 0 ? rolesIndex : roleLabels.indexOf('role')) + 1
+function readMemberRole(sheet, col) {
+  if (sheet.getLastRow() < ROW_ROLES) return ''
+  const label = cleanRole(sheet.getRange(ROW_ROLES, 1).getDisplayValue())
+  if (!/^roles?\s*[:：]?$/i.test(label)) return ''
+  return cleanRole(sheet.getRange(ROW_ROLES, col).getDisplayValue())
 }
 
 function getSheet() {
