@@ -182,7 +182,7 @@ function SearchPage() {
               htmlFor="quick-code"
               className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
             >
-              {session.canSearchUnitCode ? 'Mã check hoặc Mã căn' : 'Mã check'}
+              Mã check hoặc Mã căn
             </label>
             <div className="flex gap-2">
               <input
@@ -192,7 +192,7 @@ function SearchPage() {
                 onChange={(event) => setCode(event.target.value)}
                 autoComplete="off"
                 maxLength={200}
-                placeholder="Nhập mã"
+                placeholder="Nhập Mã check hoặc Mã căn"
                 className="h-11 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-base outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
               <button

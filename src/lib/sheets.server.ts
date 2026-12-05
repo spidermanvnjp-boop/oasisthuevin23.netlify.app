@@ -17,6 +17,8 @@ import { z } from 'zod'
 
 import { BOARD_LABELS, type BoardKey } from './listing-boards'
 
+export const MEMBERS_SHEET_ID =
+  process.env.MEMBERS_SHEET_ID || '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 export const RENT_SHEET_ID =
   process.env.RENT_SHEET_ID || '1dr2TsqJn1EP-q_A7uxbRyd56t7yBUaxaBzu3RM3iW98'
 export const SALE_SHEET_ID =
@@ -189,12 +191,43 @@ export async function verifyLogin(
   })
   const reply = scriptLogin.safeParse(response)
   if (!reply.success) throw new Error('Invalid Apps Script login response')
-  if (reply.data.status === 'ok' && !Object.hasOwn(response, 'role')) {
-    console.warn(
-      '[login] Apps Script did not return a role; check the web app deployment version',
-    )
+  if (reply.data.status === 'ok' && !reply.data.role) {
+    if (!Object.hasOwn(response, 'role')) {
+      console.warn(
+        '[login] Apps Script did not return a role; check the web app deployment version',
+      )
+    }
+    // Older Apps Script deployments do not send the role: read it from the
+    // "Roles" row of Sheet 01 instead so permissions still apply.
+    const role = await lookupMemberRole(reply.data.nickname).catch((err) => {
+      console.error('[login] Roles lookup failed', err)
+      return ''
+    })
+    return { ...reply.data, role }
   }
   return reply.data
+}
+
+const ROLES_LABEL = /^roles?\s*:?$/i
+
+/**
+ * Reads the member's role from the "Roles" row (column A label) of Sheet 01,
+ * in the same column as their nickname. Returns '' when the row is missing,
+ * duplicated or empty, so no extra access is granted by mistake.
+ */
+export async function lookupMemberRole(nickname: string): Promise<string> {
+  const raw = await fetchCsv(MEMBERS_SHEET_ID, '0')
+  const target = normalize(nickname)
+  const nicknames = raw[1] ?? []
+  const col = nicknames.findIndex((v, i) => i > 0 && normalize(v) === target)
+  if (col < 1) return ''
+  const roleRows = raw.flatMap((row, index) =>
+    index >= 5 && ROLES_LABEL.test(cleanRole(row[0] ?? '').normalize('NFKC'))
+      ? [row]
+      : [],
+  )
+  if (roleRows.length !== 1) return ''
+  return cleanRole(roleRows[0][col] ?? '')
 }
 
 export type LogStatus = 'ok' | 'not_configured' | 'error'

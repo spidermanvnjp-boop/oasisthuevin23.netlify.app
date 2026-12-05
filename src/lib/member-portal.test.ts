@@ -116,16 +116,20 @@ it('uses the Sheet 01 role to protect results and logs only the clicked listing 
     'Mã check',
     'Loại căn',
   ])
-  expect(
-    (await searchListings({ data: { board: 'thue', code: 'UNIT-1' } })).rows,
-  ).toEqual([])
+  const salesByUnit = await searchListings({
+    data: { board: 'thue', code: 'UNIT-1' },
+  })
+  expect(salesByUnit.rows[0].fields.map((field) => field.label)).toEqual([
+    'Mã check',
+    'Loại căn',
+  ])
   await expect(logListingCall(call)).rejects.toThrow('Unauthorized')
   expect(requests.some(({ action }) => action === 'calllog')).toBe(false)
 
   vi.mocked(readSession).mockReturnValue({ ...session, role: ' \u200Badmin ' })
   await expect(getSession()).resolves.toMatchObject({
     role: 'admin',
-    canSearchUnitCode: true,
+    canSeeAllColumns: true,
   })
   const privileged = await searchListings({
     data: { board: 'thue', code: 'UNIT-1' },
@@ -149,4 +153,38 @@ it('uses the Sheet 01 role to protect results and logs only the clicked listing 
       /^Bảng hàng thuê, UNIT-1, 0910000000, \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/,
     ),
   })
+})
+
+it('reads the role from the Sheet 01 "Roles" row when Apps Script omits it', async () => {
+  const endpoint = 'https://script.google.com/macros/s/test-deployment/exec'
+  vi.stubEnv('APPS_SCRIPT_URL', endpoint)
+  vi.stubEnv('APPS_SCRIPT_SECRET', 'test-placeholder')
+  const members = [
+    'Họ và tên,Quản trị,Nhân viên',
+    'Nickname,boss,member',
+    'Pass,x,y',
+    'Lượt đăng nhập,1,2',
+    'Đăng nhập gần nhất,,',
+    'Roles,Admin,Sales',
+    '"Log, cũ",a,b',
+  ].join('\n')
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === endpoint
+        ? Response.json({
+            status: 'ok',
+            name: 'Quản trị',
+            nickname: 'boss',
+            loginCount: 3,
+          })
+        : new Response(members),
+    ),
+  )
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+  await expect(
+    login({ data: { nickname: 'boss', password: 'x' } }),
+  ).resolves.toMatchObject({ ok: true })
+  expect(createSession).toHaveBeenCalledWith('boss', 'Quản trị', 'Admin', 3)
 })
