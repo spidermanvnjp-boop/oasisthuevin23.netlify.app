@@ -338,7 +338,7 @@ function FilterSelect({
 const URL_RE = /^https?:\/\/\S+$/i
 
 function LogNotice({ status }: { status: SearchResult['logStatus'] }) {
-  if (status === 'ok' || status === 'demo') return null
+  if (status === 'ok' || status === 'demo' || status === 'pending') return null
   return (
     <p
       role="status"

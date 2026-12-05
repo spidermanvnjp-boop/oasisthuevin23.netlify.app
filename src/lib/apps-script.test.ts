@@ -52,6 +52,7 @@ function mockSheet(rows: string[][], maxRows = 100) {
 
 function mockAppsScript(members: string[][], maxRows?: number) {
   const calls: string[][] = []
+  const cacheStore = new Map<string, string>()
   const timestamp = '04/12/2026 10:00:00'
   const memberSheet = mockSheet(members, maxRows)
   const callSheet = mockSheet(calls)
@@ -69,6 +70,12 @@ function mockAppsScript(members: string[][], maxRows?: number) {
       getScriptLock: () => ({ tryLock: () => true, releaseLock }),
     },
     Utilities: { formatDate: () => timestamp },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (key: string) => cacheStore.get(key) ?? null,
+        put: (key: string, value: string) => void cacheStore.set(key, value),
+      }),
+    },
     ContentService: {
       createTextOutput: (text: string) => ({ setMimeType: () => text }),
       MimeType: { JSON: 'json' },
@@ -241,3 +248,30 @@ it.each([
     expect(members.slice(5, 5 + rows.length)).toEqual(rows)
   },
 )
+
+it('runs a repeated requestId only once', () => {
+  const members = [
+    ['Họ và tên', 'Thành viên mẫu'],
+    ['Nickname', 'admin'],
+    ['Pass', 'sample'],
+    ['Lượt đăng nhập', '1,234'],
+    ['Đăng nhập gần nhất'],
+    ['Roles', 'GDCN'],
+  ]
+  const { request } = mockAppsScript(members)
+  const first = request('login', { password: 'sample', requestId: 'r-1' })
+  expect(first).toMatchObject({ status: 'ok', loginCount: 1235, role: 'GDCN' })
+  expect(request('login', { password: 'sample', requestId: 'r-1' })).toEqual(
+    first,
+  )
+  expect(members[3][1]).toBe('1235')
+  expect(request('log', { entry: 'Tìm kiếm mẫu', requestId: 'r-2' })).toEqual({
+    status: 'ok',
+    row: 7,
+  })
+  expect(request('log', { entry: 'Tìm kiếm mẫu', requestId: 'r-2' })).toEqual({
+    status: 'ok',
+    row: 7,
+  })
+  expect(members[7]?.[1]).toBeUndefined()
+})

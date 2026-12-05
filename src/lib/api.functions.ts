@@ -113,10 +113,27 @@ export const getSearchBoards = createServerFn({ method: 'GET' }).handler(
 )
 
 export type SearchResult = {
-  rows: { id: string; fields: { label: string; value: string; phone: boolean }[] }[]
+  rows: {
+    id: string
+    fields: { label: string; value: string; phone: boolean }[]
+  }[]
   quick: boolean
   /** Whether the search was written to sheet 01. */
-  logStatus: 'ok' | 'not_configured' | 'error' | 'demo'
+  /** "pending": the write was handed off to run after the response. */
+  logStatus: 'ok' | 'not_configured' | 'error' | 'demo' | 'pending'
+}
+
+/** Netlify's request context lets work continue after the response is sent. */
+function netlifyWaitUntil(): ((promise: Promise<unknown>) => void) | null {
+  const context = (
+    globalThis as {
+      Netlify?: {
+        context?: { waitUntil?: (promise: Promise<unknown>) => void } | null
+      }
+    }
+  ).Netlify?.context
+  const waitUntil = context?.waitUntil
+  return typeof waitUntil === 'function' ? waitUntil.bind(context) : null
 }
 
 const filterSchema = z.object({
@@ -156,9 +173,10 @@ export const searchListings = createServerFn({ method: 'POST' })
     const code = data.code ? codeKey(data.code) : ''
     const canSearchUnitCode = hasFullAccess(session.role)
     const rows = code
-      ? listings.rows.filter((row) =>
-          codeKey(row.checkCode) === code ||
-          (canSearchUnitCode && codeKey(row.unitCode) === code),
+      ? listings.rows.filter(
+          (row) =>
+            codeKey(row.checkCode) === code ||
+            (canSearchUnitCode && codeKey(row.unitCode) === code),
         )
       : listings.rows.filter((row) =>
           active.every(
@@ -177,19 +195,29 @@ export const searchListings = createServerFn({ method: 'POST' })
       `Kết quả: ${rows.length}`,
     ].join(', ')
 
-    const logStatus = session.demo
-      ? 'demo'
-      : await appendSearchLog(session.nickname, entry)
+    // Writing the log goes through Apps Script (~1 s, sometimes much more), so
+    // on Netlify it runs after the response instead of delaying the results.
+    let logStatus: SearchResult['logStatus'] = 'demo'
+    if (!session.demo) {
+      const write = appendSearchLog(session.nickname, entry)
+      const waitUntil = netlifyWaitUntil()
+      if (waitUntil) {
+        waitUntil(write)
+        logStatus = 'pending'
+      } else logStatus = await write
+    }
 
     const allowed = new Set(visibleColumns(listings, session.role))
     return {
       rows: rows.map((row) => ({
         id: row.id,
-        fields: row.columnOrder.filter((col) => allowed.has(col)).map((col) => ({
-          label: listings.headers[col],
-          value: row.cells[col],
-          phone: listings.phoneColumns.includes(col),
-        })),
+        fields: row.columnOrder
+          .filter((col) => allowed.has(col))
+          .map((col) => ({
+            label: listings.headers[col],
+            value: row.cells[col],
+            phone: listings.phoneColumns.includes(col),
+          })),
       })),
       quick: Boolean(code),
       logStatus,
@@ -224,7 +252,8 @@ export const logListingCall = createServerFn({ method: 'POST' })
       listings.phoneColumns
         .flatMap((col) => splitPhones(row.cells[col] ?? ''))
         .find((number) => dialablePhone(number) === data.phone)
-    if (!unit || unit.startsWith('#') || !phone) throw new Error('Listing phone not found')
+    if (!unit || unit.startsWith('#') || !phone)
+      throw new Error('Listing phone not found')
 
     const entry = [BOARDS[data.board].label, unit, phone, calledAt].join(', ')
     return appendCallLog(session.nickname, entry)
