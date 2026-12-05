@@ -19,13 +19,13 @@
  *
  * Bố cục sheet: cột A là nhãn, mỗi cột tiếp theo là 1 thành viên.
  *   Dòng 1 Họ và tên | 2 Nickname | 3 Pass | 4 Lượt đăng nhập |
- *   5 Đăng nhập gần nhất | 6 Roles | 7+ lịch sử tìm kiếm (mỗi lần tìm 1 ô).
- *   Nếu dòng 6 đang chứa lịch sử cũ, chèn một dòng trống trước dòng đó,
- *   đặt A6 là Roles và điền vai trò cùng cột với nickname; không ghi đè lịch sử cũ.
+ *   Dòng 5 Đăng nhập gần nhất. Đặt một nhãn Roles ở cột A sau dòng 5
+ *   và điền vai trò cùng cột với nickname. Lịch sử tìm kiếm mới được ghi
+ *   từ dòng 7 trở đi, sau dòng Roles nếu có; không cần di chuyển lịch sử cũ.
  *   CalLog: dòng 1 Họ và tên, dòng 2 Nickname, dòng 3+ lịch sử bấm gọi.
  */
 
-const SECRET = 'Truong_Boku'
+const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
 const MEMBERS_SHEET_ID = '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 const TIMEZONE = 'Asia/Ho_Chi_Minh'
 
@@ -34,7 +34,6 @@ const ROW_NICKNAME = 2
 const ROW_PASS = 3
 const ROW_LOGIN_COUNT = 4
 const ROW_LAST_LOGIN = 5
-const ROW_ROLES = 6
 const ROW_LOG_START = 7
 
 function doPost(e) {
@@ -80,7 +79,10 @@ function doPost(e) {
 
     if (body.action === 'log') {
       if (col < 0) return json({ status: 'not_member' })
-      const row = appendEntry(sheet, col, ROW_LOG_START, body.entry)
+      const roleRows = findRoleRows(sheet)
+      const lastRoleRow = roleRows[roleRows.length - 1] || 0
+      const start = Math.max(ROW_LOG_START, lastRoleRow + 1)
+      const row = appendEntry(sheet, col, start, body.entry)
       SpreadsheetApp.flush()
       return json({ status: 'ok', row: row })
     }
@@ -118,14 +120,16 @@ function doPost(e) {
 
 // Mở URL ứng dụng web trên trình duyệt: thấy {"status":"ok"...} là đã triển khai đúng.
 function doGet() {
-  return json({ status: 'ok', app: 'Oasis Realty Vin23' })
+  return json({ status: 'ok', app: 'Oasis Realty Vin23', rolesLookup: 'by-label' })
 }
 
 function appendEntry(sheet, col, start, entry) {
-  const lastRow = Math.max(sheet.getLastRow(), start)
-  const values = sheet.getRange(start, col, lastRow - start + 1, 1).getValues()
+  const lastRow = sheet.getLastRow()
   let row = start
-  while (row <= lastRow && values[row - start][0] !== '') row++
+  if (start <= lastRow) {
+    const values = sheet.getRange(start, col, lastRow - start + 1, 1).getValues()
+    while (row <= lastRow && values[row - start][0] !== '') row++
+  }
   if (row > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows())
   sheet.getRange(row, col).setNumberFormat('@').setValue(String(entry || ''))
   return row
@@ -139,11 +143,20 @@ function cleanRole(value) {
   return value.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
 }
 
+function findRoleRows(sheet) {
+  const firstRow = ROW_LAST_LOGIN + 1
+  const lastRow = sheet.getLastRow()
+  if (lastRow < firstRow) return []
+  const labels = sheet.getRange(firstRow, 1, lastRow - firstRow + 1, 1).getDisplayValues()
+  return labels.flatMap(([label], offset) =>
+    /^roles?\s*:?$/i.test(cleanRole(label).normalize('NFKC')) ? [firstRow + offset] : [],
+  )
+}
+
 function readMemberRole(sheet, col) {
-  if (sheet.getLastRow() < ROW_ROLES) return ''
-  const label = cleanRole(sheet.getRange(ROW_ROLES, 1).getDisplayValue())
-  if (!/^roles?\s*[:：]?$/i.test(label)) return ''
-  return cleanRole(sheet.getRange(ROW_ROLES, col).getDisplayValue())
+  const rows = findRoleRows(sheet)
+  if (rows.length !== 1) return ''
+  return cleanRole(sheet.getRange(rows[0], col).getDisplayValue())
 }
 
 function getSheet() {

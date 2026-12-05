@@ -180,11 +180,20 @@ export async function verifyLogin(
   password: string,
 ): Promise<LoginOutcome> {
   const cfg = scriptConfig()
-  if (!cfg) throw new Error('Apps Script configuration is required for member login')
-  const reply = scriptLogin.safeParse(
-    await callScript(cfg, { action: 'login', nickname, password }),
-  )
+  if (!cfg)
+    throw new Error('Apps Script configuration is required for member login')
+  const response = await callScript(cfg, {
+    action: 'login',
+    nickname,
+    password,
+  })
+  const reply = scriptLogin.safeParse(response)
   if (!reply.success) throw new Error('Invalid Apps Script login response')
+  if (reply.data.status === 'ok' && !Object.hasOwn(response, 'role')) {
+    console.warn(
+      '[login] Apps Script did not return a role; check the web app deployment version',
+    )
+  }
   return reply.data
 }
 

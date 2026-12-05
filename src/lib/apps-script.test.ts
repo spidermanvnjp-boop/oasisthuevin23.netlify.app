@@ -8,13 +8,17 @@ const script = readFileSync(
   'utf8',
 )
 
-function mockSheet(rows: string[][]) {
+function mockSheet(rows: string[][], maxRows = 100) {
   const sheet = {
     getLastRow: () => rows.length,
     getLastColumn: () => Math.max(0, ...rows.map((row) => row.length)),
-    getMaxRows: () => 100,
+    getMaxRows: () => maxRows,
     getMaxColumns: () => 26,
+    insertRowAfter: () => {
+      maxRows += 1
+    },
     getRange(row: number, col: number, height = 1, width = 1) {
+      if (row + height - 1 > maxRows) throw new Error('Range exceeds sheet')
       const get = (down = 0, across = 0) =>
         rows[row + down - 1]?.[col + across - 1] ?? ''
       const set = (value: unknown, down = 0, across = 0) => {
@@ -46,10 +50,10 @@ function mockSheet(rows: string[][]) {
   return sheet
 }
 
-function mockAppsScript(members: string[][]) {
+function mockAppsScript(members: string[][], maxRows?: number) {
   const calls: string[][] = []
   const timestamp = '04/12/2026 10:00:00'
-  const memberSheet = mockSheet(members)
+  const memberSheet = mockSheet(members, maxRows)
   const callSheet = mockSheet(calls)
   const spreadsheet = {
     getSheetByName: (name: string) => (name === 'Sheet1' ? memberSheet : null),
@@ -70,13 +74,17 @@ function mockAppsScript(members: string[][]) {
       MimeType: { JSON: 'json' },
     },
   }
-  const post: (request: unknown) => string = runInNewContext(
-    `${script.replace("const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'", "const SECRET = 'test-placeholder'")}\ndoPost`,
-    context,
-  )
+  const {
+    doGet,
+    doPost,
+  }: { doGet: () => string; doPost: (request: unknown) => string } =
+    runInNewContext(
+      `${script.replace("const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'", "const SECRET = 'test-placeholder'")}\n;({ doGet, doPost })`,
+      context,
+    )
   const request = (action: string, fields: Record<string, string>) =>
     JSON.parse(
-      post({
+      doPost({
         postData: {
           contents: JSON.stringify({
             action,
@@ -88,7 +96,16 @@ function mockAppsScript(members: string[][]) {
       }),
     )
 
-  return { request, calls, timestamp, spreadsheet, openById, flush, releaseLock }
+  return {
+    request,
+    doGet,
+    calls,
+    timestamp,
+    spreadsheet,
+    openById,
+    flush,
+    releaseLock,
+  }
 }
 
 it('opens Sheet 01 explicitly and commits login and logs while holding the lock', () => {
@@ -100,8 +117,15 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
     ['Đăng nhập gần nhất'],
     [' Roles\u200B : ', ' \u200Badmin ', 'Sales'],
   ]
-  const { request, calls, timestamp, spreadsheet, openById, flush, releaseLock } =
-    mockAppsScript(members)
+  const {
+    request,
+    calls,
+    timestamp,
+    spreadsheet,
+    openById,
+    flush,
+    releaseLock,
+  } = mockAppsScript(members)
 
   expect(request('login', { password: 'sample' })).toMatchObject({
     status: 'ok',
@@ -131,27 +155,89 @@ it('opens Sheet 01 explicitly and commits login and logs while holding the lock'
   })
 })
 
-it.each([
-  { label: 'Roles', value: '' },
-  { label: '', value: '' },
-  { label: '', value: 'admin' },
-])('reserves row 6 without granting an unset or unlabelled role (%j)', ({ label, value }) => {
+it('finds a moved Roles row and reads only the authenticated nickname column', () => {
   const members = [
-    ['Họ và tên', 'Thành viên mẫu'],
-    ['Nickname', 'admin'],
-    ['Pass', 'sample'],
+    ['Họ và tên', 'Quản lý mẫu', 'Nhân viên mẫu', 'Thành viên mẫu'],
+    ['Nickname', 'manager', 'sales', 'member'],
+    ['Pass', 'sample', 'sample', 'sample'],
     ['Lượt đăng nhập'],
     ['Đăng nhập gần nhất'],
-    [label, value],
-    ['Roles', 'admin'],
+    ['', 'Lịch sử cũ'],
+    [],
+    [' Ｒｏｌｅｓ\u200B ： ', 'GDKD', 'Sales', ''],
   ]
-  const { request } = mockAppsScript(members)
+  const { doGet, request } = mockAppsScript(members, members.length)
 
-  expect(request('login', { password: 'sample' })).toMatchObject({
+  expect(JSON.parse(doGet())).toMatchObject({
+    status: 'ok',
+    rolesLookup: 'by-label',
+  })
+  expect(
+    request('login', { nickname: ' MANAGER ', password: 'sample' }),
+  ).toMatchObject({
+    status: 'ok',
+    role: 'GDKD',
+  })
+  expect(
+    request('login', { nickname: 'sales', password: 'sample' }),
+  ).toMatchObject({
+    status: 'ok',
+    role: 'Sales',
+  })
+  expect(
+    request('login', { nickname: 'member', password: 'sample' }),
+  ).toMatchObject({
     status: 'ok',
     role: '',
   })
-  expect(request('calllog', { entry: 'Cuộc gọi mẫu' })).toEqual({ status: 'forbidden' })
-  expect(request('log', { entry: 'Tìm kiếm mẫu' })).toEqual({ status: 'ok', row: 8 })
-  expect(members[5]).toEqual([label, value])
+  expect(
+    request('calllog', { nickname: 'manager', entry: 'Cuộc gọi mẫu' }),
+  ).toMatchObject({ status: 'ok' })
+  expect(
+    request('calllog', { nickname: 'sales', entry: 'Cuộc gọi mẫu' }),
+  ).toEqual({ status: 'forbidden' })
+  expect(request('log', { nickname: 'member', entry: 'Tìm kiếm mẫu' })).toEqual(
+    { status: 'ok', row: 9 },
+  )
+  expect(members[5][1]).toBe('Lịch sử cũ')
+  expect(members[7][3]).toBe('')
+  expect(members[8][3]).toBe('Tìm kiếm mẫu')
 })
+
+it.each([
+  { rows: [['Roles', '']], logRow: 7 },
+  { rows: [['', 'admin']], logRow: 7 },
+  {
+    rows: [
+      ['Roles', 'admin'],
+      ['Role:', ''],
+    ],
+    logRow: 8,
+  },
+])(
+  'does not grant access for empty, missing or duplicate roles (%j)',
+  ({ rows, logRow }) => {
+    const members = [
+      ['Họ và tên', 'Thành viên mẫu'],
+      ['Nickname', 'admin'],
+      ['Pass', 'sample'],
+      ['Lượt đăng nhập'],
+      ['Đăng nhập gần nhất'],
+      ...rows.map((row) => [...row]),
+    ]
+    const { request } = mockAppsScript(members)
+
+    expect(request('login', { password: 'sample' })).toMatchObject({
+      status: 'ok',
+      role: '',
+    })
+    expect(request('calllog', { entry: 'Cuộc gọi mẫu' })).toEqual({
+      status: 'forbidden',
+    })
+    expect(request('log', { entry: 'Tìm kiếm mẫu' })).toEqual({
+      status: 'ok',
+      row: logRow,
+    })
+    expect(members.slice(5, 5 + rows.length)).toEqual(rows)
+  },
+)
