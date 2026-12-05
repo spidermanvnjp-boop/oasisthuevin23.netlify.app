@@ -34,6 +34,7 @@ const ROW_NICKNAME = 2
 const ROW_PASS = 3
 const ROW_LOGIN_COUNT = 4
 const ROW_LAST_LOGIN = 5
+const ROW_ROLES = 6
 const ROW_LOG_START = 7
 
 function doPost(e) {
@@ -43,7 +44,7 @@ function doPost(e) {
   } catch (err) {
     return json({ status: 'error', message: 'bad_request' })
   }
-  if (SECRET === 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN' || !body || body.secret !== SECRET) {
+  if (SECRET === 'Truong_Boku' || !body || body.secret !== SECRET) {
     return json({ status: 'forbidden' })
   }
 
