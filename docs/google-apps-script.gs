@@ -25,7 +25,7 @@
  *   CalLog: dòng 1 Họ và tên, dòng 2 Nickname, dòng 3+ lịch sử bấm gọi.
  */
 
-const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
+const SECRET = 'Truong_Boku'
 const MEMBERS_SHEET_ID = '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 const TIMEZONE = 'Asia/Ho_Chi_Minh'
 
