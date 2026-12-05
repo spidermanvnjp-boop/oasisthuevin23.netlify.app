@@ -35,7 +35,7 @@ const ROW_PASS = 3
 const ROW_LOGIN_COUNT = 4
 const ROW_LAST_LOGIN = 5
 const ROW_ROLES = 6
-const ROW_LOG_START = ROW_ROLES + 1
+const ROW_LOG_START = 7
 
 function doPost(e) {
   let body
