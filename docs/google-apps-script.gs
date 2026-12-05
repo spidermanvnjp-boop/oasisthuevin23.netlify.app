@@ -15,6 +15,8 @@
  *      APPS_SCRIPT_SECRET = đúng chuỗi SECRET ở bước 2
  *    rồi Deploy lại website.
  * 5. Kiểm tra: mở URL ứng dụng web trên trình duyệt, thấy {"status":"ok"} là đúng.
+ *    Cập nhật bản này: dán đè, giữ nguyên SECRET đang dùng, rồi Deploy → Quản lý
+ *    triển khai → sửa (bút chì) → Phiên bản: Phiên bản mới → Triển khai (URL giữ nguyên).
  *    Lưu ý: mỗi lần sửa script phải Deploy → Quản lý triển khai → sửa → Phiên bản mới.
  *
  * Bố cục sheet: cột A là nhãn, mỗi cột tiếp theo là 1 thành viên.
@@ -23,7 +25,7 @@
  *   CalLog: dòng 1 Họ và tên, dòng 2 Nickname, dòng 3+ lịch sử bấm gọi.
  */
 
-const SECRET = 'Truong_Boku'
+const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
 const MEMBERS_SHEET_ID = '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 const TIMEZONE = 'Asia/Ho_Chi_Minh'
 
@@ -45,72 +47,87 @@ function doPost(e) {
     return json({ status: 'forbidden' })
   }
 
+  // The website retries calls that Google leaves hanging. Each call carries a
+  // requestId; replaying the stored answer keeps a retried login from being
+  // counted (or a search from being logged) twice.
+  const cache = CacheService.getScriptCache()
+  const cacheKey = body.requestId ? 'req:' + String(body.requestId).slice(0, 100) : ''
+  const cached = cacheKey ? cache.get(cacheKey) : null
+  if (cached) return ContentService.createTextOutput(cached).setMimeType(ContentService.MimeType.JSON)
+
   const lock = LockService.getScriptLock()
   if (!lock.tryLock(5000)) return json({ status: 'error', message: 'busy' })
   try {
-    const sheet = getSheet()
-    const col = findMemberColumn(sheet, body.nickname)
-    const rolesRow = findRolesRow(sheet)
-    const role = col > 0 && rolesRow ? cleanRole(sheet.getRange(rolesRow, col).getDisplayValue()) : ''
-
-    if (body.action === 'login') {
-      if (col < 0) return json({ status: 'not_member' })
-      const pass = sheet.getRange(ROW_PASS, col).getDisplayValue().trim()
-      if (!pass || pass !== String(body.password || '').trim()) {
-        return json({ status: 'wrong_password' })
-      }
-      const countCell = sheet.getRange(ROW_LOGIN_COUNT, col)
-      const count = (Number(countCell.getValue()) || 0) + 1
-      countCell.setValue(count)
-      sheet
-        .getRange(ROW_LAST_LOGIN, col)
-        .setNumberFormat('@')
-        .setValue(Utilities.formatDate(new Date(), TIMEZONE, 'dd/MM/yyyy HH:mm:ss'))
-      SpreadsheetApp.flush()
-      return json({
-        status: 'ok',
-        name: String(sheet.getRange(ROW_NAME, col).getValue()).trim(),
-        nickname: String(sheet.getRange(ROW_NICKNAME, col).getValue()).trim(),
-        loginCount: count,
-        role: role,
-      })
-    }
-
-    if (body.action === 'log') {
-      if (col < 0) return json({ status: 'not_member' })
-      const row = appendEntry(sheet, col, ROW_LOG_START, rolesRow, body.entry)
-      SpreadsheetApp.flush()
-      return json({ status: 'ok', row: row })
-    }
-
-    if (body.action === 'calllog') {
-      if (col < 0) return json({ status: 'not_member' })
-      if (['admin', 'gdkd', 'gdcn'].indexOf(memberKey(role)) < 0) return json({ status: 'forbidden' })
-
-      const ss = sheet.getParent()
-      const calls = ss.getSheetByName('CalLog') || ss.insertSheet('CalLog')
-      if (calls.getLastColumn() === 0) {
-        calls.getRange(1, 1, 2, 1).setValues([['Họ và tên'], ['Nickname']])
-      }
-      const nickname = sheet.getRange(ROW_NICKNAME, col).getDisplayValue().trim()
-      let callCol = findMemberColumn(calls, nickname)
-      if (callCol < 0) {
-        callCol = Math.max(calls.getLastColumn() + 1, 2)
-        if (callCol > calls.getMaxColumns()) calls.insertColumnAfter(calls.getMaxColumns())
-        const name = sheet.getRange(ROW_NAME, col).getDisplayValue().trim()
-        calls.getRange(1, callCol, 2, 1).setValues([[name], [nickname]])
-      }
-      const row = appendEntry(calls, callCol, 3, 0, body.entry)
-      SpreadsheetApp.flush()
-      return json({ status: 'ok', row: row })
-    }
-
-    return json({ status: 'error', message: 'unknown_action' })
+    const result = handle(body)
+    const text = JSON.stringify(result)
+    if (cacheKey && result.status !== 'error') cache.put(cacheKey, text, 600)
+    return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON)
   } catch {
     return json({ status: 'error', message: 'sheet_operation_failed' })
   } finally {
     lock.releaseLock()
   }
+}
+
+function handle(body) {
+  const sheet = getSheet()
+  const col = findMemberColumn(sheet, body.nickname)
+  const rolesRow = findRolesRow(sheet)
+  const role = col > 0 && rolesRow ? cleanRole(sheet.getRange(rolesRow, col).getDisplayValue()) : ''
+
+  if (body.action === 'login') {
+    if (col < 0) return { status: 'not_member' }
+    const pass = sheet.getRange(ROW_PASS, col).getDisplayValue().trim()
+    if (!pass || pass !== String(body.password || '').trim()) {
+      return { status: 'wrong_password' }
+    }
+    const countCell = sheet.getRange(ROW_LOGIN_COUNT, col)
+    const count = (Number(countCell.getValue()) || 0) + 1
+    countCell.setValue(count)
+    sheet
+      .getRange(ROW_LAST_LOGIN, col)
+      .setNumberFormat('@')
+      .setValue(Utilities.formatDate(new Date(), TIMEZONE, 'dd/MM/yyyy HH:mm:ss'))
+    SpreadsheetApp.flush()
+    return {
+      status: 'ok',
+      name: String(sheet.getRange(ROW_NAME, col).getValue()).trim(),
+      nickname: String(sheet.getRange(ROW_NICKNAME, col).getValue()).trim(),
+      loginCount: count,
+      role: role,
+    }
+  }
+
+  if (body.action === 'log') {
+    if (col < 0) return { status: 'not_member' }
+    const row = appendEntry(sheet, col, ROW_LOG_START, rolesRow, body.entry)
+    SpreadsheetApp.flush()
+    return { status: 'ok', row: row }
+  }
+
+  if (body.action === 'calllog') {
+    if (col < 0) return { status: 'not_member' }
+    if (['admin', 'gdkd', 'gdcn'].indexOf(memberKey(role)) < 0) return { status: 'forbidden' }
+
+    const ss = sheet.getParent()
+    const calls = ss.getSheetByName('CalLog') || ss.insertSheet('CalLog')
+    if (calls.getLastColumn() === 0) {
+      calls.getRange(1, 1, 2, 1).setValues([['Họ và tên'], ['Nickname']])
+    }
+    const nickname = sheet.getRange(ROW_NICKNAME, col).getDisplayValue().trim()
+    let callCol = findMemberColumn(calls, nickname)
+    if (callCol < 0) {
+      callCol = Math.max(calls.getLastColumn() + 1, 2)
+      if (callCol > calls.getMaxColumns()) calls.insertColumnAfter(calls.getMaxColumns())
+      const name = sheet.getRange(ROW_NAME, col).getDisplayValue().trim()
+      calls.getRange(1, callCol, 2, 1).setValues([[name], [nickname]])
+    }
+    const row = appendEntry(calls, callCol, 3, 0, body.entry)
+    SpreadsheetApp.flush()
+    return { status: 'ok', row: row }
+  }
+
+  return { status: 'error', message: 'unknown_action' }
 }
 
 // Mở URL ứng dụng web trên trình duyệt: thấy {"status":"ok"...} là đã triển khai đúng.
