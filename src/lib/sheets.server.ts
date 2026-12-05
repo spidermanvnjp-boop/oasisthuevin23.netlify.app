@@ -13,6 +13,8 @@
  * see docs/google-apps-script.gs.
  */
 
+import { randomUUID } from 'node:crypto'
+
 import { z } from 'zod'
 
 import { BOARD_LABELS, type BoardKey } from './listing-boards'
@@ -131,21 +133,100 @@ function scriptConfig() {
   return { url, secret }
 }
 
+/*
+ * Google intermittently stalls Apps Script web-app requests: a healthy call
+ * finishes in ~2-3 s, but roughly one in three hangs indefinitely (either the
+ * POST or the redirect to script.googleusercontent.com that carries the
+ * result), and an immediate retry succeeds. So every hop gets a short timeout
+ * and is retried within an overall budget that stays below the function limit.
+ */
+const SCRIPT_BUDGET_MS = 24000
+const POST_TIMEOUT_MS = 7000
+const ECHO_TIMEOUT_MS = 4000
+const ECHO_ATTEMPTS = 2
+
+class RetryableScriptError extends Error {}
+
+function remaining(deadline: number, cap: number) {
+  const left = deadline - Date.now()
+  if (left < 500) throw new RetryableScriptError('Apps Script timed out')
+  return Math.min(cap, left)
+}
+
+/** One POST plus manual redirect follow; the result hop is retried on its own. */
+async function postOnce(url: string, body: string, deadline: number) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(remaining(deadline, POST_TIMEOUT_MS)),
+  }).catch(() => {
+    throw new RetryableScriptError('Apps Script could not be reached')
+  })
+
+  if (res.status >= 300 && res.status < 400) {
+    const location = res.headers.get('location')
+    await res.body?.cancel().catch(() => {})
+    if (!location || !location.startsWith('https://script.googleusercontent.com/'))
+      throw new Error('Unexpected Apps Script redirect (check deployment access)')
+    // The result URL only reads the stored output, so retrying it is safe.
+    let lastErr: unknown
+    for (let i = 0; i < ECHO_ATTEMPTS; i++) {
+      try {
+        const echo = await fetch(location, {
+          signal: AbortSignal.timeout(remaining(deadline, ECHO_TIMEOUT_MS)),
+        })
+        if (!echo.ok) throw new Error(`Apps Script error (${echo.status})`)
+        return await echo.json()
+      } catch (err) {
+        lastErr = err
+      }
+    }
+    throw new RetryableScriptError(
+      `Apps Script result could not be read (${String(lastErr)})`,
+    )
+  }
+
+  if (res.status >= 500) {
+    await res.body?.cancel().catch(() => {})
+    throw new RetryableScriptError(`Apps Script error (${res.status})`)
+  }
+  if (!res.ok) throw new Error(`Apps Script error (${res.status})`)
+  return res.json().catch(() => null)
+}
+
 async function callScript(
   cfg: NonNullable<ReturnType<typeof scriptConfig>>,
   payload: Record<string, unknown>,
 ) {
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ ...payload, secret: cfg.secret }),
-    redirect: 'follow',
-    signal: AbortSignal.timeout(20000),
-  }).catch(() => {
-    throw new Error('Apps Script could not be reached')
+  // requestId lets the Apps Script replay its earlier answer if a retried call
+  // already ran, so a stalled-then-retried login is not counted twice.
+  const body = JSON.stringify({
+    ...payload,
+    requestId: randomUUID(),
+    secret: cfg.secret,
   })
-  if (!res.ok) throw new Error(`Apps Script error (${res.status})`)
-  const reply = scriptReply.safeParse(await res.json().catch(() => null))
+  const deadline = Date.now() + SCRIPT_BUDGET_MS
+  let raw: unknown
+  for (let attempt = 1; ; attempt++) {
+    try {
+      raw = await postOnce(cfg.url, body, deadline)
+      const busy = scriptReply.safeParse(raw)
+      if (
+        busy.success &&
+        busy.data.status === 'error' &&
+        busy.data.message === 'busy'
+      )
+        throw new RetryableScriptError('Apps Script is busy')
+      break
+    } catch (err) {
+      if (!(err instanceof RetryableScriptError) || deadline - Date.now() < 1500)
+        throw err
+      console.warn(`[sheets] Apps Script attempt ${attempt} failed: ${err.message}`)
+    }
+  }
+  const reply = scriptReply.safeParse(raw)
   if (!reply.success)
     throw new Error('Invalid Apps Script response (check deployment access)')
   if (reply.data.status === 'forbidden')
