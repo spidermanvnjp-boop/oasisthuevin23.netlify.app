@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { getSession, login, logListingCall, searchListings } from './api.functions'
+import {
+  getSession,
+  login,
+  logListingCall,
+  searchListings,
+} from './api.functions'
 import { createSession, readSession } from './session.server'
 
 vi.mock('@tanstack/react-start', () => ({
@@ -23,6 +28,43 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.resetAllMocks()
+})
+
+it('warns when the deployed Apps Script omits the role and grants no privileged access', async () => {
+  vi.stubEnv(
+    'APPS_SCRIPT_URL',
+    'https://script.google.com/macros/s/test-deployment/exec',
+  )
+  vi.stubEnv('APPS_SCRIPT_SECRET', 'test-placeholder')
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        status: 'ok',
+        name: 'Thành viên mẫu',
+        nickname: 'member',
+        loginCount: 1,
+      }),
+    ),
+  )
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+  try {
+    await expect(
+      login({ data: { nickname: 'member', password: 'sample' } }),
+    ).resolves.toMatchObject({ ok: true })
+    expect(createSession).toHaveBeenCalledWith(
+      'member',
+      'Thành viên mẫu',
+      '',
+      1,
+    )
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('did not return a role'),
+    )
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 it('uses the Sheet 01 role to protect results and logs only the clicked listing number', async () => {
