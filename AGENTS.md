@@ -23,7 +23,11 @@ Oasis Realty Vin23 member portal: a mobile-first TanStack Start app on Netlify. 
 
 ## Env vars
 
-`APPS_SCRIPT_URL` and `APPS_SCRIPT_SECRET` are required for member login and Sheet 01 writes; there is no CSV fallback for login. `SESSION_SECRET` optionally signs cookies separately. `RENT_SHEET_ID` and `SALE_SHEET_ID` are optional listing overrides.
+`APPS_SCRIPT_URL` and `APPS_SCRIPT_SECRET` are required for member login and Sheet 01 writes; there is no CSV fallback for login. `SESSION_SECRET` optionally signs cookies separately. `RENT_SHEET_ID`, `SALE_SHEET_ID` and `MEMBERS_SHEET_ID` are optional sheet ID overrides.
+
+## Roles
+
+Roles come from the "Roles" row of Sheet 01 (column A label). Apps Script returns it at login. If an older deployment omits it, the server reads it from Sheet 01's public CSV export (`lookupMemberRole`). Admin, GDKD and GDCN see every column (A–O). Other roles (Sales) don't see the Mã căn, SĐT or Chủ nhà columns. Quick search matches Mã check or Mã căn for every role.
 
 ## Conventions
 

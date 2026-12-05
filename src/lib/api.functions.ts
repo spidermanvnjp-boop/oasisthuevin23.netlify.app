@@ -66,7 +66,7 @@ export const getSession = createServerFn({ method: 'GET' }).handler(
           role: cleanRole(s.role),
           loginCount: s.loginCount ?? null,
           demo: s.demo === true,
-          canSearchUnitCode: hasFullAccess(s.role),
+          canSeeAllColumns: hasFullAccess(s.role),
         }
       : null
   },
@@ -143,7 +143,6 @@ export const searchListings = createServerFn({ method: 'POST' })
       getListings,
       appendSearchLog,
       codeKey,
-      hasFullAccess,
       visibleColumns,
       vnNow,
     } = await import('./sheets.server')
@@ -154,11 +153,12 @@ export const searchListings = createServerFn({ method: 'POST' })
       value: data[f.key] as string,
     }))
     const code = data.code ? codeKey(data.code) : ''
-    const canSearchUnitCode = hasFullAccess(session.role)
+    // Quick search matches "Mã check" or "Mã căn" for every role; the
+    // columns a Sales member may not see are still removed from the result.
     const rows = code
-      ? listings.rows.filter((row) =>
-          codeKey(row.checkCode) === code ||
-          (canSearchUnitCode && codeKey(row.unitCode) === code),
+      ? listings.rows.filter(
+          (row) =>
+            codeKey(row.checkCode) === code || codeKey(row.unitCode) === code,
         )
       : listings.rows.filter((row) =>
           active.every(

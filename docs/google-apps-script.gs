@@ -5,6 +5,8 @@
  * 1. Mở Google Sheet 01 → Tiện ích mở rộng (Extensions) → Apps Script.
  * 2. Xoá nội dung mặc định, dán toàn bộ file này vào, sửa SECRET bên dưới
  *    thành một chuỗi bí mật bất kỳ (ví dụ 32 ký tự ngẫu nhiên). Bấm Lưu.
+ *    Chỉ sửa SECRET trong trình soạn thảo Apps Script, KHÔNG lưu chuỗi bí mật
+ *    thật vào file này trên GitHub (kho mã đang để công khai).
  * 3. Triển khai (Deploy) → Tùy chọn triển khai mới (New deployment)
  *    → Loại: Ứng dụng web (Web app)
  *    → Thực thi dưới dạng (Execute as): Tôi (Me)
@@ -25,7 +27,7 @@
  *   CalLog: dòng 1 Họ và tên, dòng 2 Nickname, dòng 3+ lịch sử bấm gọi.
  */
 
-const SECRET = 'Truong_Boku'
+const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
 const MEMBERS_SHEET_ID = '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 const TIMEZONE = 'Asia/Ho_Chi_Minh'
 
@@ -44,7 +46,9 @@ function doPost(e) {
   } catch (err) {
     return json({ status: 'error', message: 'bad_request' })
   }
-  if (SECRET === 'Truong_Boku' || !body || body.secret !== SECRET) {
+  // Chỉ chặn khi SECRET vẫn còn là chuỗi mẫu. Chuỗi mẫu được ghép từ 2 phần
+  // để thao tác "Tìm và thay thế" khi đổi SECRET không sửa nhầm dòng này.
+  if (!SECRET || SECRET === 'THAY_BANG_' + 'CHUOI_BI_MAT_CUA_BAN' || !body || body.secret !== SECRET) {
     return json({ status: 'forbidden' })
   }
 
