@@ -155,3 +155,27 @@ it.each([
   expect(request('log', { entry: 'Tìm kiếm mẫu' })).toEqual({ status: 'ok', row: 8 })
   expect(members[5]).toEqual([label, value])
 })
+
+it('ignores a search-log entry that overwrote the Roles cell and never logs into row 6', () => {
+  const stray = '05/12/2026 10:18:13, Bảng hàng thuê, Loại căn: ĐL'
+  const members = [
+    ['Họ và tên', 'Thành viên mẫu'],
+    ['Nickname', 'admin'],
+    ['Pass', 'sample'],
+    ['Lượt đăng nhập'],
+    ['Đăng nhập gần nhất'],
+    ['Roles', stray],
+  ]
+  const { request } = mockAppsScript(members)
+
+  expect(request('login', { password: 'sample' })).toMatchObject({
+    status: 'ok',
+    role: '',
+  })
+  expect(request('calllog', { entry: 'Cuộc gọi mẫu' })).toEqual({ status: 'forbidden' })
+  expect(request('log', { entry: 'Tìm kiếm mẫu' })).toEqual({ status: 'ok', row: 7 })
+  expect(members[5][1]).toBe(stray)
+
+  members[5][1] = 'Admin'
+  expect(request('login', { password: 'sample' })).toMatchObject({ role: 'Admin' })
+})

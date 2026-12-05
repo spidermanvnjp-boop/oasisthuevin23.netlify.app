@@ -449,8 +449,14 @@ export async function getListings(
 
 const FULL_ACCESS_ROLES = ['admin', 'gdkd', 'gdcn']
 
+/**
+ * Strips invisible characters. A value that starts with a "dd/MM/yyyy HH:mm"
+ * timestamp is a search-log entry that landed in the Roles row (older script
+ * versions logged from row 6), so it is treated as "no role".
+ */
 export function cleanRole(role: string) {
-  return role.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+  const value = role.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+  return /^\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}/.test(value) ? '' : value
 }
 
 /** Admin, GDKD and GDCN see every column; everyone else (Sales) does not. */

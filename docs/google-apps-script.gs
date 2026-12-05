@@ -25,7 +25,7 @@
  *   CalLog: dòng 1 Họ và tên, dòng 2 Nickname, dòng 3+ lịch sử bấm gọi.
  */
 
-const SECRET = 'Truong_Boku'
+const SECRET = 'THAY_BANG_CHUOI_BI_MAT_CUA_BAN'
 const MEMBERS_SHEET_ID = '14xCotPcjd_bxMYIrFkXVFHzoPYGOQHbtrhc4jw2_zYQ'
 const TIMEZONE = 'Asia/Ho_Chi_Minh'
 
@@ -136,14 +136,27 @@ function memberKey(value) {
 }
 
 function cleanRole(value) {
-  return value.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+  return String(value || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
 }
 
+function cleanRoleLabel(value) {
+  return cleanRole(value).toLowerCase().replace(/\s+/g, '').replace(/[:：]$/, '')
+}
+
+// Một dòng lịch sử tìm kiếm luôn bắt đầu bằng ngày giờ "dd/MM/yyyy HH:mm:ss".
+function looksLikeLogEntry(value) {
+  return /^\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}/.test(value)
+}
+
+// Đọc vai trò ở dòng 6 (A6 phải là "Roles"). Nếu ô vai trò lỡ bị ghi đè bằng
+// một dòng lịch sử tìm kiếm (do bản script cũ ghi log từ dòng 6) thì coi như
+// chưa có vai trò — hãy chuyển dòng lịch sử đó xuống dưới và điền lại vai trò.
 function readMemberRole(sheet, col) {
   if (sheet.getLastRow() < ROW_ROLES) return ''
-  const label = cleanRole(sheet.getRange(ROW_ROLES, 1).getDisplayValue())
-  if (!/^roles?\s*[:：]?$/i.test(label)) return ''
-  return cleanRole(sheet.getRange(ROW_ROLES, col).getDisplayValue())
+  const label = cleanRoleLabel(sheet.getRange(ROW_ROLES, 1).getDisplayValue())
+  if (label !== 'roles' && label !== 'role') return ''
+  const role = cleanRole(sheet.getRange(ROW_ROLES, col).getDisplayValue())
+  return looksLikeLogEntry(role) ? '' : role
 }
 
 function getSheet() {
