@@ -84,6 +84,86 @@ describe('Apps Script bridge', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  it('follows the Google echo redirect and retries a stalled echo request', async () => {
+    vi.stubEnv('APPS_SCRIPT_URL', endpoint)
+    vi.stubEnv('APPS_SCRIPT_SECRET', 'test-placeholder')
+    const echo =
+      'https://script.googleusercontent.com/macros/echo?user_content_key=k'
+    const stall = (_: unknown, init: RequestInit) =>
+      new Promise<Response>((_, reject) =>
+        init.signal?.addEventListener('abort', () =>
+          reject(init.signal?.reason),
+        ),
+      )
+    let posts = 0
+    let echoes = 0
+    const request = vi.fn((url: string, init: RequestInit) => {
+      if (url === endpoint)
+        return ++posts === 1
+          ? Promise.resolve(
+              new Response(null, { status: 302, headers: { location: echo } }),
+            )
+          : stall(url, init)
+      return ++echoes === 1
+        ? stall(url, init)
+        : Promise.resolve(Response.json({ status: 'ok', row: 7 }))
+    })
+    vi.stubGlobal('fetch', request)
+    vi.useFakeTimers()
+    try {
+      const result = appendSearchLog('member', 'Tìm kiếm mẫu')
+      await vi.advanceTimersByTimeAsync(3_100)
+      await expect(result).resolves.toBe('ok')
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(echoes).toBe(2)
+    expect(request.mock.calls[0][1]).toMatchObject({ redirect: 'manual' })
+  })
+
+  it('starts a parallel copy with the same requestId when the POST stalls', async () => {
+    vi.stubEnv('APPS_SCRIPT_URL', endpoint)
+    vi.stubEnv('APPS_SCRIPT_SECRET', 'test-placeholder')
+    const request = vi
+      .fn()
+      .mockImplementationOnce(
+        (_: unknown, init: RequestInit) =>
+          new Promise<Response>((_, reject) =>
+            init.signal?.addEventListener('abort', () =>
+              reject(init.signal?.reason),
+            ),
+          ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 'ok',
+          name: 'Thành viên mẫu',
+          nickname: 'member',
+          loginCount: 2,
+          role: 'Sales',
+        }),
+      )
+    vi.stubGlobal('fetch', request)
+    vi.useFakeTimers()
+    try {
+      const result = verifyLogin('member', 'sample')
+      await vi.advanceTimersByTimeAsync(2_600)
+      await expect(result).resolves.toMatchObject({
+        status: 'ok',
+        loginCount: 2,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(request).toHaveBeenCalledTimes(2)
+    const ids = request.mock.calls.map(
+      ([, init]) => JSON.parse(init.body).requestId,
+    )
+    expect(ids[0]).toBeTruthy()
+    expect(ids[1]).toBe(ids[0])
+    expect((request.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true)
+  })
+
   it('sends distinct search and call log actions and reports a stale deployment', async () => {
     const request = mockScript(
       { status: 'ok', row: 7 },
@@ -124,24 +204,14 @@ describe('listing boards', () => {
     )
 
     const listings = await getListings('cn')
-    expect(listings.rows.map((row) => row.unitCode)).toEqual([
-      'A1',
-      'A2',
-    ])
-    expect(listings.rows.map((row) => row.checkCode)).toEqual([
-      'CK1',
-      'CK2',
-    ])
+    expect(listings.rows.map((row) => row.unitCode)).toEqual(['A1', 'A2'])
+    expect(listings.rows.map((row) => row.checkCode)).toEqual(['CK1', 'CK2'])
     expect(listings.rows[1].cells[listings.headers.indexOf('SDT')]).toBe('')
     expect(listings.headers).not.toContain('P')
     expect(listings.rows[0].cells).not.toContain('bí mật')
-    expect(listings.rows[1].columnOrder.map((col) => listings.headers[col])).toEqual([
-      'Mã check',
-      'Mã căn',
-      'Loại căn',
-      'Điện thoại',
-      'Đường',
-    ])
+    expect(
+      listings.rows[1].columnOrder.map((col) => listings.headers[col]),
+    ).toEqual(['Mã check', 'Mã căn', 'Loại căn', 'Điện thoại', 'Đường'])
 
     for (const role of ['Sales', 'sales', '']) {
       const headers = visibleColumns(listings, role).map(

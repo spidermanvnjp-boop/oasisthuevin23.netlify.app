@@ -131,21 +131,154 @@ function scriptConfig() {
   return { url, secret }
 }
 
+/*
+ * Google's /exec endpoint answers every POST with a 302 to a
+ * script.googleusercontent.com "echo" URL that holds the JSON reply. Measured
+ * from a server, a healthy round trip takes ~0.5–1.5 s, but roughly one
+ * connection in three stalls forever (on the POST or on the echo GET). So:
+ * - the redirect is followed manually; the echo GET is idempotent and retried
+ *   quickly on its own short timeout;
+ * - if the POST itself does not answer, another copy is started
+ *   every few seconds in parallel and the first reply wins. Every copy carries the same
+ *   requestId, which the Apps Script uses to run the action only once.
+ */
+const SCRIPT_HEDGE_AT_MS = [0, 2_500, 5_000, 7_500, 10_000, 13_000]
+const SCRIPT_POST_TIMEOUT_MS = 12_000
+const SCRIPT_ECHO_TIMEOUT_MS = 3_000
+const SCRIPT_ECHO_TRIES = 3
+const SCRIPT_TOTAL_MS = 25_000
+
+class ScriptHttpError extends Error {
+  status: number
+  constructor(status: number) {
+    super(`Apps Script error (${status})`)
+    this.status = status
+  }
+}
+
+const withTimeout = (signal: AbortSignal, ms: number) =>
+  AbortSignal.any([signal, AbortSignal.timeout(ms)])
+
+async function readScriptJson(res: Response) {
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {})
+    throw new ScriptHttpError(res.status)
+  }
+  return res.json().catch(() => null) as Promise<unknown>
+}
+
+async function readEcho(url: string, signal: AbortSignal) {
+  let lastError: unknown
+  for (let i = 0; i < SCRIPT_ECHO_TRIES && !signal.aborted; i++) {
+    try {
+      const res = await fetch(url, {
+        redirect: 'follow',
+        signal: withTimeout(signal, SCRIPT_ECHO_TIMEOUT_MS),
+      })
+      return await readScriptJson(res)
+    } catch (err) {
+      lastError = err
+    }
+  }
+  throw lastError ?? new Error('Apps Script could not be reached')
+}
+
+async function postScript(url: string, body: string, signal: AbortSignal) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body,
+    redirect: 'manual',
+    signal: withTimeout(signal, SCRIPT_POST_TIMEOUT_MS),
+  })
+  if (res.status >= 300 && res.status < 400) {
+    const location = res.headers.get('location')
+    await res.body?.cancel().catch(() => {})
+    if (!location) throw new ScriptHttpError(res.status)
+    return readEcho(new URL(location, url).toString(), signal)
+  }
+  return readScriptJson(res)
+}
+
+/** Runs `attempt` with staggered parallel copies; the first success wins. */
+function hedged<T>(attempt: (signal: AbortSignal) => Promise<T>) {
+  return new Promise<T>((resolve, reject) => {
+    const controller = new AbortController()
+    const timers: ReturnType<typeof setTimeout>[] = []
+    let started = 0
+    let running = 0
+    let settled = false
+    let lastError: unknown
+
+    const finish = () => {
+      settled = true
+      timers.forEach(clearTimeout)
+      controller.abort()
+    }
+    const launch = () => {
+      if (settled || started >= SCRIPT_HEDGE_AT_MS.length) return
+      started++
+      running++
+      attempt(controller.signal).then(
+        (value) => {
+          if (settled) return
+          finish()
+          resolve(value)
+        },
+        (err) => {
+          running--
+          lastError = err
+          if (settled) return
+          if (started < SCRIPT_HEDGE_AT_MS.length) {
+            if (running === 0) launch()
+          } else if (running === 0) {
+            finish()
+            reject(lastError)
+          }
+        },
+      )
+    }
+
+    SCRIPT_HEDGE_AT_MS.forEach((at, i) => {
+      if (i === 0) launch()
+      else timers.push(setTimeout(launch, at))
+    })
+    timers.push(
+      setTimeout(() => {
+        if (settled) return
+        finish()
+        reject(lastError ?? new Error('Apps Script timed out'))
+      }, SCRIPT_TOTAL_MS),
+    )
+  })
+}
+
 async function callScript(
   cfg: NonNullable<ReturnType<typeof scriptConfig>>,
   payload: Record<string, unknown>,
 ) {
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ ...payload, secret: cfg.secret }),
-    redirect: 'follow',
-    signal: AbortSignal.timeout(20000),
-  }).catch(() => {
+  const body = JSON.stringify({
+    ...payload,
+    requestId: crypto.randomUUID(),
+    secret: cfg.secret,
+  })
+  const started = Date.now()
+  const json = await hedged((signal) =>
+    postScript(cfg.url, body, signal),
+  ).catch((err: unknown) => {
+    console.error(
+      `[apps-script:${String(payload.action)}] failed after ${Date.now() - started}ms`,
+      err,
+    )
+    if (err instanceof ScriptHttpError) throw err
     throw new Error('Apps Script could not be reached')
   })
-  if (!res.ok) throw new Error(`Apps Script error (${res.status})`)
-  const reply = scriptReply.safeParse(await res.json().catch(() => null))
+  const elapsed = Date.now() - started
+  if (elapsed > 3_000)
+    console.warn(
+      `[apps-script:${String(payload.action)}] slow reply: ${elapsed}ms`,
+    )
+  const reply = scriptReply.safeParse(json)
   if (!reply.success)
     throw new Error('Invalid Apps Script response (check deployment access)')
   if (reply.data.status === 'forbidden')
@@ -324,6 +457,8 @@ async function readTab(sheetId: string, tab: Tab) {
 
 const cache = new Map<BoardKey, { at: number; data: Listings }>()
 const CACHE_MS = 30_000
+/** Older copies are still served (and refreshed in the background) up to this age. */
+const STALE_MS = 10 * 60_000
 
 export async function getListings(
   board: BoardKey,
@@ -385,8 +520,29 @@ export async function getListings(
     }
   }
   const hit = cache.get(board)
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.data
+  const age = hit ? Date.now() - hit.at : Infinity
+  if (hit && age < CACHE_MS) return hit.data
+  if (hit && age < STALE_MS) {
+    // Serve the previous copy instantly and refresh it in the background.
+    refreshListings(board).catch((err) =>
+      console.error('[sheets:listings] background refresh failed', err),
+    )
+    return hit.data
+  }
+  return refreshListings(board)
+}
 
+const inflight = new Map<BoardKey, Promise<Listings>>()
+
+function refreshListings(board: BoardKey): Promise<Listings> {
+  const running = inflight.get(board)
+  if (running) return running
+  const task = loadListings(board).finally(() => inflight.delete(board))
+  inflight.set(board, task)
+  return task
+}
+
+async function loadListings(board: BoardKey): Promise<Listings> {
   const cfg = BOARDS[board]
   const tabs = await Promise.all(cfg.tabs.map((t) => readTab(cfg.sheetId, t)))
 
