@@ -116,7 +116,7 @@ export type SearchResult = {
   rows: { id: string; fields: { label: string; value: string; phone: boolean }[] }[]
   quick: boolean
   /** Whether the search was written to sheet 01. */
-  logStatus: 'ok' | 'not_configured' | 'error' | 'demo'
+  logStatus: 'ok' | 'not_configured' | 'outdated' | 'error' | 'demo'
 }
 
 const filterSchema = z.object({
@@ -128,6 +128,8 @@ const filterSchema = z.object({
   dienTich: z.string().max(200).optional(),
   gia: z.string().max(200).optional(),
   tinhTrang: z.string().max(200).optional(),
+  /** "Tìm kiếm kép": the code and the filters were sent together. */
+  combined: z.boolean().optional(),
 })
 
 export const searchListings = createServerFn({ method: 'POST' })
@@ -148,32 +150,50 @@ export const searchListings = createServerFn({ method: 'POST' })
     } = await import('./sheets.server')
     const listings = await getListings(data.board, session.demo)
 
-    const active = FILTER_FIELDS.filter((f) => data[f.key]).map((f) => ({
-      col: listings.filterColumns[f.key],
-      value: data[f.key] as string,
-    }))
     const code = data.code ? codeKey(data.code) : ''
-    // Quick search matches "Mã check" or "Mã căn" for every role; the
-    // columns a Sales member may not see are still removed from the result.
-    const rows = code
-      ? listings.rows.filter(
-          (row) =>
-            codeKey(row.checkCode) === code || codeKey(row.unitCode) === code,
-        )
-      : listings.rows.filter((row) =>
+    // A plain quick search ignores the filters; "Tìm kiếm kép" uses both.
+    const useFilters = !code || data.combined === true
+    const active = FILTER_FIELDS.filter((f) => useFilters && data[f.key]).map(
+      (f) => ({
+        col: listings.filterColumns[f.key],
+        value: data[f.key] as string,
+      }),
+    )
+    // Quick search is a prefix match on "Mã check" or "Mã căn" for every role
+    // ("AD" finds every code starting with AD); exact matches are listed
+    // first. Columns a Sales member may not see are still removed below.
+    const codeRank = (row: (typeof listings.rows)[number]) => {
+      const keys = [codeKey(row.checkCode), codeKey(row.unitCode)]
+      if (keys.includes(code)) return 0
+      return keys.some((key) => key.startsWith(code)) ? 1 : -1
+    }
+    // Quick search, filters, or both ("Tìm kiếm kép"): every given condition
+    // must match.
+    const rows = listings.rows
+      .map((row) => ({ row, rank: code ? codeRank(row) : 0 }))
+      .filter(
+        (item) =>
+          item.rank >= 0 &&
           active.every(
             (filter) =>
-              filter.col >= 0 && row.cells[filter.col] === filter.value,
+              filter.col >= 0 && item.row.cells[filter.col] === filter.value,
           ),
-        )
+      )
+      .sort((a, b) => a.rank - b.rank)
+      .map((item) => item.row)
 
     // One cell per search, values separated by ",".
     const entry = [
       vnNow(),
       BOARDS[data.board].label,
-      ...(code
-        ? ['Tìm kiếm nhanh']
-        : FILTER_FIELDS.map((f) => `${f.label}: ${data[f.key] || 'Tất cả'}`)),
+      ...(code && data.combined
+        ? [
+            `Tìm kiếm kép: ${data.code}`,
+            ...FILTER_FIELDS.map((f) => `${f.label}: ${data[f.key] || 'Tất cả'}`),
+          ]
+        : code
+          ? [`Tìm kiếm nhanh: ${data.code}`]
+          : FILTER_FIELDS.map((f) => `${f.label}: ${data[f.key] || 'Tất cả'}`)),
       `Kết quả: ${rows.length}`,
     ].join(', ')
 
