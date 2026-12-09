@@ -153,13 +153,20 @@ export const searchListings = createServerFn({ method: 'POST' })
       value: data[f.key] as string,
     }))
     const code = data.code ? codeKey(data.code) : ''
-    // Quick search matches "Mã check" or "Mã căn" for every role; the
-    // columns a Sales member may not see are still removed from the result.
+    // Quick search is a prefix match on "Mã check" or "Mã căn" for every role
+    // ("AD" finds every code starting with AD); exact matches are listed
+    // first. Columns a Sales member may not see are still removed below.
+    const codeRank = (row: (typeof listings.rows)[number]) => {
+      const keys = [codeKey(row.checkCode), codeKey(row.unitCode)]
+      if (keys.includes(code)) return 0
+      return keys.some((key) => key.startsWith(code)) ? 1 : -1
+    }
     const rows = code
-      ? listings.rows.filter(
-          (row) =>
-            codeKey(row.checkCode) === code || codeKey(row.unitCode) === code,
-        )
+      ? listings.rows
+          .map((row) => ({ row, rank: codeRank(row) }))
+          .filter((item) => item.rank >= 0)
+          .sort((a, b) => a.rank - b.rank)
+          .map((item) => item.row)
       : listings.rows.filter((row) =>
           active.every(
             (filter) =>
@@ -172,7 +179,7 @@ export const searchListings = createServerFn({ method: 'POST' })
       vnNow(),
       BOARDS[data.board].label,
       ...(code
-        ? ['Tìm kiếm nhanh']
+        ? [`Tìm kiếm nhanh: ${data.code}`]
         : FILTER_FIELDS.map((f) => `${f.label}: ${data[f.key] || 'Tất cả'}`)),
       `Kết quả: ${rows.length}`,
     ].join(', ')

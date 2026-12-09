@@ -27,7 +27,7 @@ Oasis Realty Vin23 member portal: a mobile-first TanStack Start app on Netlify. 
 
 ## Roles
 
-Roles come from the "Roles" row of Sheet 01 (column A label). Apps Script returns it at login. If an older deployment omits it, the server reads it from Sheet 01's public CSV export (`lookupMemberRole`). Admin, GDKD and GDCN see every column (A–O). Other roles (Sales) don't see the Mã căn, SĐT or Chủ nhà columns. Quick search matches Mã check or Mã căn for every role.
+Roles come from the "Roles" row of Sheet 01 (column A label). Apps Script returns it at login. If an older deployment omits it, the server reads it from Sheet 01's public CSV export (`lookupMemberRole`). Admin, GDKD and GDCN see every column (A–O). Other roles (Sales) don't see the Mã căn, SĐT or Chủ nhà columns. Quick search is a prefix match on Mã check or Mã căn for every role (exact matches first), and the typed code is written to the search log.
 
 ## Conventions
 

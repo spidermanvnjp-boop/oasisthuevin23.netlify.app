@@ -192,7 +192,7 @@ function SearchPage() {
                 onChange={(event) => setCode(event.target.value)}
                 autoComplete="off"
                 maxLength={200}
-                placeholder="Nhập Mã check hoặc Mã căn"
+                placeholder="Nhập Mã check, Mã căn hoặc vài ký tự đầu"
                 className="h-11 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-base outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
               <button
