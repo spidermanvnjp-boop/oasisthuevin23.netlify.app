@@ -94,7 +94,7 @@ describe('Apps Script bridge', () => {
 
     await expect(appendSearchLog('member', 'Tìm kiếm mẫu')).resolves.toBe('ok')
     await expect(appendCallLog('member', 'Cuộc gọi mẫu')).resolves.toBe('ok')
-    await expect(appendCallLog('member', 'Cuộc gọi mẫu')).resolves.toBe('error')
+    await expect(appendCallLog('member', 'Cuộc gọi mẫu')).resolves.toBe('outdated')
     expect(
       request.mock.calls.map(([, init]) => JSON.parse(init.body).action),
     ).toEqual(['log', 'calllog', 'calllog'])

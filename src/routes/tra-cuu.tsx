@@ -51,6 +51,7 @@ function SearchPage() {
   const [board, setBoard] = useState<BoardKey>('thue')
   const [values, setValues] = useState<Filters>({})
   const [code, setCode] = useState('')
+  const [combined, setCombined] = useState(false)
   const [pending, setPending] = useState<'quick' | 'filters' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SearchResult | null>(null)
@@ -63,8 +64,13 @@ function SearchPage() {
     setError(null)
     setResult(null)
     try {
-      const data =
-        mode === 'quick' ? { board, code: code.trim() } : { ...values, board }
+      const trimmed = code.trim()
+      // "Tìm kiếm kép": both buttons search the code and the filters together.
+      const data = combined
+        ? { ...values, board, ...(trimmed && { code: trimmed, combined: true }) }
+        : mode === 'quick'
+          ? { board, code: trimmed }
+          : { ...values, board }
       const r = await searchListings({ data })
       setResult(r)
       requestAnimationFrame(() =>
@@ -209,6 +215,24 @@ function SearchPage() {
                 Tìm kiếm nhanh
               </button>
             </div>
+            <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-gold/40 bg-gold/5 px-3 py-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={combined}
+                onChange={(event) => {
+                  setCombined(event.target.checked)
+                  setResult(null)
+                }}
+                className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
+              />
+              <span>
+                <span className="font-semibold text-primary">Tìm kiếm kép</span>
+                <span className="block text-xs text-muted-foreground">
+                  Tìm đồng thời theo mã ở trên và các tiêu chí bên dưới (căn phải
+                  khớp cả hai).
+                </span>
+              </span>
+            </label>
           </form>
 
           <form
@@ -344,7 +368,9 @@ function LogNotice({ status }: { status: SearchResult['logStatus'] }) {
       role="status"
       className="mb-3 rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-xs text-foreground/80"
     >
-      {status === 'not_configured'
+      {status === 'outdated'
+        ? 'Apps Script trên Google Sheet 01 là bản cũ: lượt tìm kiếm này chưa được lưu log. Quản trị viên cần triển khai Phiên bản mới.'
+        : status === 'not_configured'
         ? 'Chưa kết nối ghi Google Sheet 01: lượt tìm kiếm này chưa được lưu log. Quản trị viên cần cài Apps Script.'
         : 'Không ghi được log vào Google Sheet 01. Vui lòng kiểm tra lại cấu hình Apps Script.'}
     </p>
@@ -352,16 +378,16 @@ function LogNotice({ status }: { status: SearchResult['logStatus'] }) {
 }
 
 function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
-  const [callLogFailed, setCallLogFailed] = useState(false)
+  const [callLog, setCallLog] = useState<string | null>(null)
 
   function recordCall(rowId: string, phone: string) {
-    setCallLogFailed(false)
+    setCallLog(null)
     void logListingCall({
       data: { board, rowId, phone },
       fetch: (input, init) => fetch(input, { ...init, keepalive: true }),
     })
-      .then((status) => setCallLogFailed(status !== 'ok'))
-      .catch(() => setCallLogFailed(true))
+      .then((status) => setCallLog(status === 'ok' ? null : status))
+      .catch(() => setCallLog('error'))
   }
   if (result.rows.length === 0) {
     return (
@@ -383,9 +409,13 @@ function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
   return (
     <section aria-label="Kết quả tìm kiếm">
       <LogNotice status={result.logStatus} />
-      {callLogFailed && (
+      {callLog && (
         <p role="status" className="mb-3 text-sm text-destructive">
-          Không ghi được lượt bấm gọi vào CalLog.
+          {callLog === 'outdated'
+            ? 'Không ghi được lượt bấm gọi vào CalLog: Apps Script trên Google Sheet 01 là bản cũ. Quản trị viên cần dán bản mới và triển khai Phiên bản mới.'
+            : callLog === 'not_configured'
+              ? 'Chưa kết nối Apps Script nên lượt bấm gọi chưa được ghi vào CalLog.'
+              : 'Không ghi được lượt bấm gọi vào CalLog.'}
         </p>
       )}
       <p className="mb-3 text-sm text-muted-foreground">

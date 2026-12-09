@@ -230,7 +230,8 @@ export async function lookupMemberRole(nickname: string): Promise<string> {
   return cleanRole(roleRows[0][col] ?? '')
 }
 
-export type LogStatus = 'ok' | 'not_configured' | 'error'
+/** 'outdated': the deployed Apps Script is an older version without this action. */
+export type LogStatus = 'ok' | 'not_configured' | 'outdated' | 'error'
 
 async function appendLog(
   action: 'log' | 'calllog',
@@ -244,7 +245,9 @@ async function appendLog(
     return r.status === 'ok' ? 'ok' : 'error'
   } catch (err) {
     console.error(`[sheets:${action}]`, err)
-    return 'error'
+    return err instanceof Error && err.message.includes('does not support')
+      ? 'outdated'
+      : 'error'
   }
 }
 

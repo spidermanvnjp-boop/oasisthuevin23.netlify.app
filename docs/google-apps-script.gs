@@ -125,7 +125,12 @@ function doPost(e) {
 
 // Mở URL ứng dụng web trên trình duyệt: thấy {"status":"ok"...} là đã triển khai đúng.
 function doGet() {
-  return json({ status: 'ok', app: 'Oasis Realty Vin23', rolesLookup: 'by-label' })
+  return json({
+    status: 'ok',
+    app: 'Oasis Realty Vin23',
+    rolesLookup: 'by-label',
+    actions: ['login', 'log', 'calllog'],
+  })
 }
 
 function appendEntry(sheet, col, start, entry) {
