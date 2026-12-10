@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { dialablePhone, splitPhones } from './listing-boards'
+import { dialablePhone, headerIcon, splitPhones } from './listing-boards'
 import {
   appendCallLog,
   appendSearchLog,
@@ -168,5 +168,26 @@ describe('listing boards', () => {
       ),
     ).toEqual(['0901234567', '+84901234568', '0901234569'])
     expect(dialablePhone('https://example.com')).toBeNull()
+  })
+})
+
+describe('parsePrice', () => {
+  it('reads thousands separators, decimals and trailing units', async () => {
+    const { parsePrice } = await import('./sheets.server')
+    expect(
+      ['8.000', '8,000', '8 000', '12 tỷ', '20 triệu/tháng', '8,5', '7.5', 'abc', '12.000.000'].map(
+        parsePrice,
+      ),
+    ).toEqual([8000, 8000, 8000, 12, 20, 8.5, 7.5, null, 12000000])
+  })
+})
+
+describe('headerIcon', () => {
+  it('matches sheet headers by prefix, most specific first', () => {
+    expect(
+      ['Diện tích (M2)', 'Đơn giá', 'Giá', 'NGÀY', 'Thời gian cập nhật', 'SĐT', 'Khác'].map(
+        headerIcon,
+      ),
+    ).toEqual(['📐', '💵', '💰', '📅', '🕒', '📞', '🔹'])
   })
 })

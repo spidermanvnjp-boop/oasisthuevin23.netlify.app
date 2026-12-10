@@ -145,6 +145,7 @@ export const searchListings = createServerFn({ method: 'POST' })
       getListings,
       appendSearchLog,
       codeKey,
+      parsePrice,
       visibleColumns,
       vnNow,
     } = await import('./sheets.server')
@@ -153,12 +154,28 @@ export const searchListings = createServerFn({ method: 'POST' })
     const code = data.code ? codeKey(data.code) : ''
     // A plain quick search ignores the filters; "Tìm kiếm kép" uses both.
     const useFilters = !code || data.combined === true
-    const active = FILTER_FIELDS.filter((f) => useFilters && data[f.key]).map(
-      (f) => ({
-        col: listings.filterColumns[f.key],
-        value: data[f.key] as string,
-      }),
-    )
+    // "Giá đến" is an upper bound (price <= chosen price); the others match
+    // exactly.
+    const active = FILTER_FIELDS.filter(
+      (f) => useFilters && f.key !== 'gia' && data[f.key],
+    ).map((f) => ({
+      col: listings.filterColumns[f.key],
+      value: data[f.key] as string,
+    }))
+    const priceCol = listings.filterColumns.gia
+    const maxPrice = useFilters && data.gia ? parsePrice(data.gia) : null
+    const priceOf = (row: (typeof listings.rows)[number]) =>
+      priceCol >= 0 ? parsePrice(row.cells[priceCol] ?? '') : null
+    const matchesPrice = (
+      row: (typeof listings.rows)[number],
+      price: number | null,
+    ) => {
+      if (!useFilters || !data.gia) return true
+      if (priceCol < 0) return false
+      // A price that isn't a number can only match itself.
+      if (maxPrice === null) return row.cells[priceCol] === data.gia
+      return price !== null && price <= maxPrice
+    }
     // Quick search is a prefix match on "Mã check" or "Mã căn" for every role
     // ("AD" finds every code starting with AD); exact matches are listed
     // first. Columns a Sales member may not see are still removed below.
@@ -170,16 +187,26 @@ export const searchListings = createServerFn({ method: 'POST' })
     // Quick search, filters, or both ("Tìm kiếm kép"): every given condition
     // must match.
     const rows = listings.rows
-      .map((row) => ({ row, rank: code ? codeRank(row) : 0 }))
+      .map((row) => ({
+        row,
+        rank: code ? codeRank(row) : 0,
+        price: priceOf(row),
+      }))
       .filter(
         (item) =>
           item.rank >= 0 &&
+          matchesPrice(item.row, item.price) &&
           active.every(
             (filter) =>
               filter.col >= 0 && item.row.cells[filter.col] === filter.value,
           ),
       )
-      .sort((a, b) => a.rank - b.rank)
+      // With "Giá đến", the most expensive matches come first.
+      .sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          (maxPrice !== null ? (b.price ?? 0) - (a.price ?? 0) : 0),
+      )
       .map((item) => item.row)
 
     // One cell per search, values separated by ",".
