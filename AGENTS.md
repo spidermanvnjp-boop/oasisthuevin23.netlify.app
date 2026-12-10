@@ -20,7 +20,8 @@ Oasis Realty Vin23 member portal: a mobile-first TanStack Start app on Netlify. 
 - **Sheet 02**: row 1 holds stray data. The header row is detected as the first row containing "Loại căn". Trailing columns without a header are dropped.
 - Filters map to columns by header prefix (`FILTER_FIELDS`). Sheet 02 currently has **no "Hướng" column**, so that dropdown renders disabled ("Chưa có dữ liệu") and starts working as soon as the column is added.
 - The price filter ("Giá đến") is an upper bound: it returns listings with price ≤ the chosen value (`parsePrice`; "8.000" and "8,000" both mean 8000), sorted from highest to lowest price. The other filters match exactly.
-- Every result has a Copy button that copies "Label: value" lines, so the listing can be pasted into Zalo.
+- Each column title gets an emoji (`headerIcon` in `src/lib/listing-boards.ts`, prefix match, 🔹 fallback), on the page and in the copied text.
+- Every result has a Copy button that copies "🏠 Label: value" lines, so the listing can be pasted into Zalo.
 - Dropdown values are sorted numerically when every value is numeric ("3,000" counts as 3000).
 
 ## Env vars

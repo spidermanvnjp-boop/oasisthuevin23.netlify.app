@@ -25,6 +25,7 @@ import {
   BOARD_KEYS,
   BOARD_LABELS,
   dialablePhone,
+  headerIcon,
   splitPhones,
   type BoardKey,
 } from '@/lib/listing-boards'
@@ -443,7 +444,12 @@ function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
               {row.fields.map(({ label, value, phone: isPhone }, index) => {
                 return (
                   <div key={index} className="contents">
-                    <dt className="text-muted-foreground">{label}</dt>
+                    <dt className="text-muted-foreground">
+                      <span aria-hidden className="mr-1">
+                        {headerIcon(label)}
+                      </span>
+                      {label}
+                    </dt>
                     <dd
                       className={cn(
                         'min-w-0 break-words',
@@ -506,10 +512,10 @@ function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
 
 type ResultField = SearchResult['rows'][number]['fields'][number]
 
-/** The listing as plain text, one "Label: value" per line, for Zalo. */
+/** The listing as plain text, one "🏠 Label: value" per line, for Zalo. */
 function listingText(fields: ResultField[]) {
   return fields
-    .map(({ label, value }) => `${label}: ${value || '—'}`)
+    .map(({ label, value }) => `${headerIcon(label)} ${label}: ${value || '—'}`)
     .join('\n')
 }
 

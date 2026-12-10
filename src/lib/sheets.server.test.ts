@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { dialablePhone, splitPhones } from './listing-boards'
+import { dialablePhone, headerIcon, splitPhones } from './listing-boards'
 import {
   appendCallLog,
   appendSearchLog,
@@ -179,5 +179,15 @@ describe('parsePrice', () => {
         parsePrice,
       ),
     ).toEqual([8000, 8000, 8000, 12, 20, 8.5, 7.5, null, 12000000])
+  })
+})
+
+describe('headerIcon', () => {
+  it('matches sheet headers by prefix, most specific first', () => {
+    expect(
+      ['Diện tích (M2)', 'Đơn giá', 'Giá', 'NGÀY', 'Thời gian cập nhật', 'SĐT', 'Khác'].map(
+        headerIcon,
+      ),
+    ).toEqual(['📐', '💵', '💰', '📅', '🕒', '📞', '🔹'])
   })
 })
