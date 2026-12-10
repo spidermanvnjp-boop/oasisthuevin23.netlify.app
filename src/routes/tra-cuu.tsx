@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import {
+  Check,
   ChevronDown,
+  Copy,
   Loader2,
   LogOut,
   RotateCcw,
@@ -331,7 +333,7 @@ function FilterSelect({
         htmlFor={id}
         className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
       >
-        {filter.label}
+        {filter.key === 'gia' ? `${filter.label}:` : filter.label}
       </label>
       <div className="relative">
         <select
@@ -487,10 +489,90 @@ function Results({ board, result }: { board: BoardKey; result: SearchResult }) {
                 )
               })}
             </dl>
+            <div
+              className={cn(
+                'flex justify-end px-4 pb-4 sm:px-6',
+                i % 2 === 0 ? 'bg-card' : 'bg-accent/60',
+              )}
+            >
+              <CopyButton text={listingText(row.fields)} />
+            </div>
           </li>
         ))}
       </ol>
     </section>
+  )
+}
+
+type ResultField = SearchResult['rows'][number]['fields'][number]
+
+/** The listing as plain text, one "Label: value" per line, for Zalo. */
+function listingText(fields: ResultField[]) {
+  return fields
+    .map(({ label, value }) => `${label}: ${value || '—'}`)
+    .join('\n')
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // Older in-app browsers (e.g. Zalo) may lack the Clipboard API.
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    area.setSelectionRange(0, text.length)
+    let ok = false
+    try {
+      ok = document.execCommand('copy')
+    } catch {
+      ok = false
+    }
+    area.remove()
+    return ok
+  }
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  async function onCopy() {
+    const ok = await copyText(text)
+    setState(ok ? 'copied' : 'failed')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setState('idle'), 2000)
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onCopy}
+      className={cn(
+        'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring',
+        state === 'copied'
+          ? 'border-primary bg-primary text-primary-foreground'
+          : 'border-gold/60 bg-background text-primary hover:bg-accent',
+      )}
+    >
+      {state === 'copied' ? (
+        <Check aria-hidden className="size-4" />
+      ) : (
+        <Copy aria-hidden className="size-4 text-gold-dark" />
+      )}
+      <span aria-live="polite">
+        {state === 'copied'
+          ? 'Đã copy'
+          : state === 'failed'
+            ? 'Không copy được'
+            : 'Copy'}
+      </span>
+    </button>
   )
 }
 

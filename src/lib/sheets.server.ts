@@ -295,7 +295,7 @@ export const FILTER_FIELDS = [
   { key: 'duong', label: 'Đường', match: ['đường'] },
   { key: 'huong', label: 'Hướng', match: ['hướng'] },
   { key: 'dienTich', label: 'Diện tích', match: ['diện tích'] },
-  { key: 'gia', label: 'Giá', match: ['giá'] },
+  { key: 'gia', label: 'Giá đến', match: ['giá'] },
   {
     key: 'tinhTrang',
     label: 'Tình trạng',
@@ -529,6 +529,22 @@ export const codeKey = (s: string) => normalize(s).replace(/\s+/g, '')
 function asNumber(v: string): number | null {
   if (!/^[\d.,\s]+$/.test(v)) return null
   const n = parseFloat(v.replace(/[,\s]/g, ''))
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * Reads the first number in a price cell. "8.000", "8,000" and "8 000" are
+ * all 8000 (thousands separators); "8,5" or "8.5" is 8.5. Units such as
+ * "tỷ" or "triệu/tháng" after the number are ignored.
+ */
+export function parsePrice(v: string): number | null {
+  const m = v.match(/\d[\d.,\s]*/)
+  if (!m) return null
+  const raw = m[0].trim().replace(/\s+/g, '')
+  const grouped = /^\d{1,3}([.,])\d{3}(\1\d{3})*$/.test(raw)
+  const n = grouped
+    ? parseFloat(raw.replace(/[.,]/g, ''))
+    : parseFloat(raw.replace(/,(?=\d+$)/, '.').replace(/,/g, ''))
   return Number.isFinite(n) ? n : null
 }
 
